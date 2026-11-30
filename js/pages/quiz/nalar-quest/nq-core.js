@@ -88,7 +88,13 @@ const API_CONFIG = {
     upload: "/api/nalarquest/upload",
     drafts: "/api/nalarquest/drafts",
     publish: "/api/nalarquest/{id}/publish",
-    reject: "/api/nalarquest/{id}/reject"
+    reject: "/api/nalarquest/{id}/reject",
+    /* Fase 2: soal + nilai di server (Fase 2A/2B) */
+    next: "/api/nalarquest/next",
+    answer: "/api/nalarquest/answer",
+    progress: "/api/nalarquest/progress",
+    sessionStart: "/api/nalarquest/session/start",
+    sessionEnd: "/api/nalarquest/session/end"
   },
   timeoutMs: 8000
 };
@@ -224,6 +230,203 @@ async function apiFetch(path, opts){
     return data;
   } finally { clearTimeout(t); }
 }
+/* ---------- Fase 2C: mode server (soal + nilai di server) ----------
+   Alur: /next mengembalikan soal TANPA kunci (input ter-strip);
+   /answer menilai di server dan baru mengembalikan kunci +
+   penjelasan sesudah dinilai. Statistik dibaca dari /progress.
+   Bila server tidak menjawab (jaringan mati), halaman jatuh ke
+   latihan lokal dengan label jujur — soal tetap bisa dimainkan,
+   tapi jawaban tidak dicatat. Bila token tidak ada / ditolak (401),
+   halaman TIDAK memainkan soal (keputusan Fase 2: wajib login). */
+async function serverNext(body){
+  return apiFetch(API_CONFIG.endpoints.next,
+                  { method: "POST", body: body || {} });
+}
+async function serverAnswer(instanceId, answer, confident, timeMs){
+  return apiFetch(API_CONFIG.endpoints.answer, {
+    method: "POST",
+    body: { instance_id: instanceId, answer: answer,
+            confident: confident, time_ms: timeMs }
+  });
+}
+async function serverProgress(){
+  const data = await apiFetch(API_CONFIG.endpoints.progress, {});
+  applyProgress(data);
+  return data;
+}
+function applyProgress(data){
+  /* Petakan progres server ke bentuk state.stats lokal. Server tidak
+     punya streak/best (null -> ditampilkan "—") dan tidak punya
+     rincian per permukaan (bySurface kosong). */
+  const byPrinciple = {};
+  let ok = 0, no = 0;
+  (data.principles || []).forEach(p => {
+    const n = p.n_total || 0, c = p.n_correct || 0;
+    ok += c; no += n - c;
+    const conf = p.confident || { n: 0, n_correct: 0 };
+    const uns = p.unsure || { n: 0, n_correct: 0 };
+    byPrinciple[p.principle] = {
+      ok: c, no: n - c, bySurface: {},
+      confident: { ok: conf.n_correct || 0,
+                   no: (conf.n || 0) - (conf.n_correct || 0) },
+      unsure: { ok: uns.n_correct || 0,
+                no: (uns.n || 0) - (uns.n_correct || 0) }
+    };
+  });
+  state.stats = { ok: ok, no: no, streak: null, best: null,
+                  byPrinciple: byPrinciple };
+}
+async function initServerMode(){
+  /* Coba aktifkan mode server. Mengembalikan "server" | "local" |
+     "login". Dipanggil halaman saat boot, SEBELUM memuat bank, agar
+     pemuatan bank sudah memakai cabang yang benar. */
+  const t = nqToken();
+  if(!t){
+    state.serverMode = false;
+    state.noPlay = true;
+    return "login";
+  }
+  try {
+    await serverProgress();
+    state.serverMode = true;
+    state.noPlay = false;
+    return "server";
+  } catch(e) {
+    if(e && e.status === 401){
+      state.serverMode = false;
+      state.noPlay = true;
+      return "login";
+    }
+    state.serverMode = false;
+    state.noPlay = false;
+    return "local";
+  }
+}
+function showModeBanner(mode){
+  let bar = document.getElementById("nq-mode-banner");
+  if(!bar){
+    bar = document.createElement("div");
+    bar.id = "nq-mode-banner";
+    bar.style.cssText = "font-size:12px;padding:6px 10px;border-radius:6px;"
+      + "margin:0 0 10px 0;line-height:1.5";
+    if(els.prompt && els.prompt.parentNode){
+      els.prompt.parentNode.insertBefore(bar, els.prompt);
+    } else {
+      document.body.prepend(bar);
+    }
+  }
+  if(mode === "server"){
+    bar.textContent = "Mode server — jawaban dinilai dan dicatat di server.";
+    bar.style.background = "var(--ok-bg, #e8f5e9)";
+    bar.style.color = "var(--ink, inherit)";
+  } else if(mode === "local"){
+    bar.textContent = "Latihan lokal — server tidak menjawab, jawaban tidak dicatat.";
+    bar.style.background = "var(--warn-bg, #fff3e0)";
+    bar.style.color = "var(--ink, inherit)";
+  } else {
+    bar.style.display = "none";
+    return;
+  }
+  bar.style.display = "";
+  /* Statistik tersimpan di server dan tidak bisa dihapus dari sini. */
+  const rs = document.getElementById("reset-stats");
+  if(rs) rs.style.display = (mode === "server") ? "none" : "";
+}
+function showLoginNotice(){
+  els.prompt.textContent =
+    "Masuk dulu untuk bermain — soal dinilai di server dan butuh login.";
+  els.inputs.innerHTML = "";
+  const box = document.createElement("div");
+  box.style.marginTop = "12px";
+  const a = document.createElement("a");
+  a.href = "/";
+  a.textContent = "Masuk lewat aplikasi";
+  a.className = "btn-sm primary";
+  box.appendChild(a);
+  els.inputs.appendChild(box);
+  els.confSlot.innerHTML = "";
+  els.explain.hidden = true;
+  els.nextInline.style.display = "none";
+  state.soal = null;
+  ["mId", "mTpl", "mDom", "mDif", "mKind", "mPrinciple", "mDist",
+   "mSession"].forEach(k => { if(els[k]) els[k].textContent = "—"; });
+  if(els.next) els.next.disabled = true;
+}
+/* Ambil satu soal dari server dan tampilkan. Dipakai dispatcher
+   nextSoal() keempat halaman. `onShown(inst)` dipanggil sesudah soal
+   tampil (mis. halaman induk memperbarui jarak sesi);
+   `onLocalFallback()` dipanggil bila server tidak menjawab dan
+   halaman harus lanjut dengan bank lokal. Mengembalikan true bila
+   soal server tampil. */
+async function fetchNextSoal(body, onShown, onLocalFallback){
+  if(state.nextPending) return false;
+  state.nextPending = true;
+  try {
+    const inst = await serverNext(body);
+    showServerSoal(inst);
+    if(typeof onShown === "function") onShown(inst);
+    return true;
+  } catch(e) {
+    if(e && e.status === 401){
+      state.serverMode = false;
+      state.noPlay = true;
+      showLoginNotice();
+      return false;
+    }
+    if(e && e.status === 404){
+      showNoSoal("Tidak ada soal untuk kombinasi filter ini.");
+      if(typeof updateLockState === "function") updateLockState();
+      return false;
+    }
+    /* Server tidak menjawab -> latihan lokal (label jujur). */
+    state.serverMode = false;
+    showModeBanner("local");
+    if(typeof onLocalFallback === "function") onLocalFallback();
+    return false;
+  } finally {
+    state.nextPending = false;
+  }
+}
+/* Tampilkan satu instance server (input sudah ter-strip, tanpa kunci).
+   Dipakai keempat halaman di cabang mode server nextSoal(). */
+function showServerSoal(inst){
+  const s = {
+    id: inst.entry_id,
+    template_id: inst.template_id,
+    source: inst.kind,               /* "template" | "static" */
+    type: inst.type,
+    domain: inst.domain,
+    principle: inst.principle,
+    surface_domain: inst.surface_domain,
+    surface_distance: inst.surface_distance,
+    difficulty: inst.difficulty,
+    prompt: inst.prompt,
+    input: inst.input,
+    instance_id: inst.instance_id,
+    explanation: undefined           /* baru ada sesudah /answer */
+  };
+  state.lastKey = s.template_id || s.id;
+  state.soal = s;
+  state.soalStartedAt = Date.now();
+  state.answered = false;
+  state.awaitingConfidence = false;
+  state.userAnswer = null;
+  state.buffer = "";
+  state.pending = null;
+  draw();
+}
+/* Keadaan kosong yang dipakai bersama (tidak ada soal untuk filter). */
+function showNoSoal(message){
+  els.prompt.textContent = message;
+  els.inputs.innerHTML = "";
+  els.confSlot.innerHTML = "";
+  els.explain.hidden = true;
+  els.nextInline.style.display = "none";
+  state.soal = null;
+  ["mId", "mTpl", "mDom", "mDif", "mKind", "mPrinciple", "mDist",
+   "mSession"].forEach(k => { if(els[k]) els[k].textContent = "—"; });
+}
+
 /* Panel Dataset hanya untuk admin aplikasi (opsi B): bukan admin
    tidak perlu melihatnya. Form login panel dihapus — status admin
    dibaca dari sesi login aplikasi. */
@@ -492,6 +695,9 @@ function refreshAfterDatasetChange(){
   if(typeof drawPrincipleList === "function") drawPrincipleList();
   if(typeof drawSession === "function") drawSession();
   drawDatasetPanel();
+  /* Halaman tidak boleh memainkan soal (belum login): bank boleh
+     berubah, tapi jangan tarik soal baru. */
+  if(state.noPlay) return;
   /* Halaman boleh menyediakan onDatasetChanged() (mis. HLR: bangun ulang
      antrean); bila tidak ada, perilaku lama: tarik soal baru. */
   if(typeof onDatasetChanged === "function") onDatasetChanged();
@@ -957,7 +1163,14 @@ const state = {
   lastKey: null,
   stats: { ok:0, no:0, streak:0, best:0, byPrinciple: {} },
   validation: { validCount: 0, invalid: [], validIds: new Set() },
-  srcTab: "soal"
+  srcTab: "soal",
+  /* Fase 2C: mode server (soal + nilai dari server) vs latihan lokal.
+     noPlay = halaman tidak boleh memainkan soal (belum login).
+     nextPending = pengambilan soal server sedang berjalan (mencegah
+     tarikan ganda saat boot). */
+  serverMode: false,
+  noPlay: false,
+  nextPending: false
 };
 
 const $ = id => document.getElementById(id);
@@ -1198,9 +1411,15 @@ function submit(){
   state.awaitingConfidence = true;
 
   const s = state.soal;
-  const correct = grade(s, state.userAnswer);
   const ms = Date.now() - state.soalStartedAt;
-  state.pending = { correct, ms };
+  if(state.serverMode && s.instance_id){
+    /* Mode server: nilai BARU di commit() (sesudah keyakinan dipilih),
+       supaya jawaban tidak bisa diubah sesudah melihat hasil. */
+    state.pending = { ms: ms, server: true };
+  } else {
+    const correct = grade(s, state.userAnswer);
+    state.pending = { correct: correct, ms: ms, server: false };
+  }
 
   disableInput();
   mountConfidenceBar();
@@ -1260,35 +1479,85 @@ function mountConfidenceBar(){
   el.appendChild(hint);
 }
 
-function commit(confident){
+async function commit(confident){
   if(!state.pending) return;
+  /* Ambil pending dulu supaya klik ganda (Y/T) tidak menilai dua kali. */
+  const pending = state.pending;
+  state.pending = null;
   state.awaitingConfidence = false;
-  const { correct, ms } = state.pending;
   const s = state.soal;
 
-  if(correct){
-    state.stats.ok++;
-    state.stats.streak++;
-    if(state.stats.streak > state.stats.best) state.stats.best = state.stats.streak;
+  let correct, ms;
+  if(pending.server){
+    ms = pending.ms;
+    let res;
+    try {
+      res = await serverAnswer(s.instance_id, state.userAnswer,
+                               confident, ms);
+    } catch(e) {
+      /* Server gagal menilai: jangan catat apa-apa; buka kunci input
+         supaya jawaban bisa dikirim ulang. */
+      state.answered = false;
+      state.pending = null;
+      els.confSlot.innerHTML = "";
+      const warn = document.createElement("div");
+      warn.className = "conf-hint";
+      warn.textContent = "Penilaian gagal (" +
+        (e && e.status ? "HTTP " + e.status : "server tidak menjawab") +
+        ") — jawaban belum dicatat, coba kirim lagi.";
+      els.confSlot.appendChild(warn);
+      const box = els.inputs.querySelector(".opts");
+      if(box) [...box.children].forEach(el => el.disabled = false);
+      const wrap = els.inputs.querySelector(".kp-wrap");
+      if(wrap) wrap.querySelectorAll("button")
+        .forEach(b => b.disabled = false);
+      const fill = els.inputs.querySelector(".fill-wrap");
+      if(fill){
+        fill._fields.forEach(f => f.disabled = false);
+        fill.querySelectorAll("button").forEach(b => b.disabled = false);
+      }
+      updateLockState();
+      drawCode();
+      return;
+    }
+    correct = res.correct;
+    /* Gabung kunci + penjelasan dari server agar reveal/renderExplain
+       (yang membaca s.input / s.explanation) bekerja apa adanya. */
+    if(res.input) s.input = res.input;
+    if(res.explanation !== undefined) s.explanation = res.explanation;
   } else {
-    state.stats.no++;
-    state.stats.streak = 0;
+    correct = pending.correct;
+    ms = pending.ms;
   }
 
-  const p  = s.principle || "unknown";
-  const sd = s.surface_domain || "unknown";
-  if(!state.stats.byPrinciple[p]){
-    state.stats.byPrinciple[p] = {
-      ok:0, no:0, bySurface:{},
-      confident:{ ok:0, no:0 }, unsure:{ ok:0, no:0 }
-    };
+  if(!state.serverMode){
+    /* Latihan lokal: statistik dihitung di browser. Mode server:
+       statistik dibaca dari /progress (di bawah, sesudah commit)
+       supaya angka yang tampil sama dengan yang dicatat server. */
+    if(correct){
+      state.stats.ok++;
+      state.stats.streak++;
+      if(state.stats.streak > state.stats.best) state.stats.best = state.stats.streak;
+    } else {
+      state.stats.no++;
+      state.stats.streak = 0;
+    }
+
+    const p  = s.principle || "unknown";
+    const sd = s.surface_domain || "unknown";
+    if(!state.stats.byPrinciple[p]){
+      state.stats.byPrinciple[p] = {
+        ok:0, no:0, bySurface:{},
+        confident:{ ok:0, no:0 }, unsure:{ ok:0, no:0 }
+      };
+    }
+    const ps = state.stats.byPrinciple[p];
+    if(!ps.bySurface[sd]) ps.bySurface[sd] = { ok:0, no:0 };
+    if(correct){ ps.ok++; ps.bySurface[sd].ok++; }
+    else       { ps.no++; ps.bySurface[sd].no++; }
+    const bucket = confident ? ps.confident : ps.unsure;
+    if(correct) bucket.ok++; else bucket.no++;
   }
-  const ps = state.stats.byPrinciple[p];
-  if(!ps.bySurface[sd]) ps.bySurface[sd] = { ok:0, no:0 };
-  if(correct){ ps.ok++; ps.bySurface[sd].ok++; }
-  else       { ps.no++; ps.bySurface[sd].no++; }
-  const bucket = confident ? ps.confident : ps.unsure;
-  if(correct) bucket.ok++; else bucket.no++;
 
   if(state.session && state.session.active && typeof recordSessionResult === "function"){
     recordSessionResult(correct, confident, ms);
@@ -1303,8 +1572,15 @@ function commit(confident){
   reveal(s, correct);
   renderExplain(s, correct, confident, ms);
 
-  state.pending = null;
   if(typeof updateLockState === "function") updateLockState();
+
+  /* Mode server: segarkan statistik dari server (angka resmi). */
+  if(state.serverMode){
+    serverProgress().then(() => {
+      drawStats();
+      if(typeof drawPrincipleList === "function") drawPrincipleList();
+    }).catch(() => {});
+  }
 }
 
 function reveal(s, correct){
@@ -1428,8 +1704,11 @@ function drawStats(){
   els.sOk.textContent = ok;
   els.sNo.textContent = no;
   els.sAcc.textContent = total ? Math.round((ok / total) * 100) + "%" : "—";
-  els.sSt.textContent = String(streak).padStart(2, "0");
-  els.sBest.textContent = String(best).padStart(2, "0");
+  /* Mode server tidak punya streak/best (null) -> "—". */
+  els.sSt.textContent = (streak === null || streak === undefined)
+    ? "—" : String(streak).padStart(2, "0");
+  els.sBest.textContent = (best === null || best === undefined)
+    ? "—" : String(best).padStart(2, "0");
 
   let cOk = 0, cTotal = 0, uOk = 0, uTotal = 0;
   Object.values(state.stats.byPrinciple).forEach(ps => {
@@ -1618,7 +1897,17 @@ els.next.addEventListener("click", () => {
 });
 
 /* v0.7.3: toggle panel mobile — pakai ulang guard tombol #next */
-els.nextInline.addEventListener("click", () => els.next.click());
+/* Fase 2C perbaikan bug pra-ada: #next-inline ("Lanjut", tampil hanya
+   sesudah jawab) dulu memanggil els.next.click() — tapi #next
+   DINONAKTIFKAN selama sesi aktif (updateLockState), sehingga klik
+   pada tombol yang dinonaktifkan tidak berpengaruh dan pengguna HP
+   (tanpa Enter) TERJEBAK sesudah menjawab di sesi. Perbaikan: panggil
+   nextSoal() langsung; tombol ini hanya tampil sesudah commit, jadi
+   aturan "jangan lewati soal yang belum dijawab" tetap terjaga. */
+els.nextInline.addEventListener("click", () => {
+  if(state.awaitingConfidence) return;
+  nextSoal();
+});
 $("rail-toggle").addEventListener("click", () => {
   document.querySelector(".app").classList.toggle("rail-open");
 });

@@ -183,6 +183,10 @@ function buildQueue(){
 function drawQueueStatus(){
   const el = document.getElementById("math-queue");
   if(!el) return;
+  if(state.serverMode){
+    el.textContent = "Mode server — soal diambil dari bank, jawaban dicatat di server.";
+    return;
+  }
   if(!state.queue.length){
     el.textContent = "Belum ada soal Matematika untuk filter ini.";
     return;
@@ -199,7 +203,21 @@ function drawQueueStatus(){
   el.textContent = "Soal ke " + state.queuePos + " dari " + state.queue.length +
     " — antrean dikocok saat dibangun.";
 }
-function nextSoal(){
+/* Fase 2C: dispatcher — mode server ambil soal dari /next, latihan
+   lokal dari antrean bank lokal. */
+async function nextSoal(){
+  if(state.awaitingConfidence) return;
+  if(state.noPlay) return;
+  if(state.serverMode){
+    const body = { type: "math" };
+    if(state.diff) body.difficulty = state.diff;
+    await fetchNextSoal(body, () => drawQueueStatus(),
+                        () => nextSoalLocal());
+    return;
+  }
+  nextSoalLocal();
+}
+function nextSoalLocal(){
   if(state.awaitingConfidence) return;
   if(state.queuePos >= state.queue.length){
     const empty = !state.queue.length;
@@ -234,6 +252,8 @@ function nextSoal(){
    isi bank Matematika benar-benar berubah (klik "Muat ulang" dua kali
    tidak mengocok ulang antrean yang sedang dimainkan). */
 function onDatasetChanged(){
+  /* Fase 2C mode server: tidak ada antrean lokal; tarik soal server. */
+  if(state.serverMode){ nextSoal(); return; }
   const key = TEMPLATES.filter(t => t.type === "math").map(t => t.id).join(",")
     + "|" + STATIC_BANK.filter(s => s.type === "math").map(s => s.id).join(",");
   if(key === state.bankKey) return;
@@ -246,14 +266,24 @@ $("diff").addEventListener("click", e => {
   [...e.currentTarget.children].forEach(x => x.classList.toggle("on", x === b));
   state.diff = Number(b.dataset.d);
   state.lastKey = null;
+  if(state.serverMode){ nextSoal(); return; }
   buildQueue();
   nextSoal();
 });
 document.getElementById("math-reshuffle").addEventListener("click", () => {
+  if(state.serverMode){ nextSoal(); return; }
   buildQueue();
   nextSoal();
 });
 $("reset-stats").addEventListener("click", () => {
+  /* Fase 2C mode server: tombol disembunyikan (statistik di server
+     tidak bisa dihapus dari sini); penjaga ini hanya bila tombol
+     sempat tampil — cukup segarkan statistik + soal baru. */
+  if(state.serverMode){
+    serverProgress().then(() => drawStats()).catch(() => {});
+    nextSoal();
+    return;
+  }
   if(!confirm("Hapus semua statistik?")) return;
   state.stats = { ok:0, no:0, streak:0, best:0, byPrinciple: {} };
   drawStats();
@@ -296,11 +326,20 @@ loadFromApiOrFile = async function(){
 };
 initCoreEvents();
 initDatasetUI();
-loadFromApiOrFile().then(() => {
+/* Fase 2C: tentukan mode dulu (server / lokal / login) SEBELUM
+   memuat bank, agar pemuatan bank sudah memakai cabang yang benar. */
+initServerMode().then(async mode => {
+  showModeBanner(mode === "login" ? "none" : mode);
+  await loadFromApiOrFile();
   runValidation();
   drawStats();
   drawBankStatus();
   drawDatasetPanel();
+  if(mode === "login"){
+    showLoginNotice();
+    return;
+  }
+  if(!state.soal && !state.nextPending) nextSoal();
 });
 </script>
 

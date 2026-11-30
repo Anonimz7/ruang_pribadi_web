@@ -1667,6 +1667,31 @@ function pickSessionSoal(){
 }
 function startSession(){
   if(state.principle === "all") return;
+  if(state.serverMode){
+    /* Sesi server: tangga + jarak dihitung server (Fase 2B). */
+    apiFetch(API_CONFIG.endpoints.sessionStart, {
+      method: "POST", body: { principle: state.principle }
+    }).then(res => {
+      state.session = {
+        active: true,
+        principle: state.principle,
+        targetDistance: res.distance,
+        distances: res.distances || [],
+        results: [],
+        startedAt: Date.now(),
+        serverSessionId: res.session_id
+      };
+      state.lastKey = null;
+      drawSession();
+      updateLockState();
+      nextSoal();
+    }).catch(e => {
+      els.prompt.textContent = "Sesi tidak bisa dimulai (" +
+        (e && e.status ? "HTTP " + e.status : "server tidak menjawab") +
+        ") — coba lagi.";
+    });
+    return;
+  }
   const distances = availableDistancesForPrinciple(state.principle);
   if(!distances.length) return;
   state.session = {
@@ -1682,9 +1707,14 @@ function startSession(){
   nextSoal();
 }
 function endSession(){
+  if(state.serverMode && state.session.serverSessionId){
+    apiFetch(API_CONFIG.endpoints.sessionEnd, {
+      method: "POST", body: { session_id: state.session.serverSessionId }
+    }).catch(() => {});
+  }
   state.session = {
     active: false, principle: null,
-    targetDistance: 0, results: [], startedAt: 0
+    targetDistance: 0, results: [], startedAt: 0, serverSessionId: null
   };
   drawSession();
   updateLockState();
@@ -1695,6 +1725,11 @@ function recordSessionResult(correct, confident, ms){
 
   s.results.push({ correct, confident, ms, distance: state.soal.surface_distance });
   if(s.results.length > 8) s.results.shift();
+
+  /* Fase 2C mode server: hasil dicatat lokal hanya untuk tampilan
+     (jendela + akurasi panel sesi); tangga dihitung server, jadi
+     jangan pindahkan targetDistance di sini. */
+  if(state.serverMode) return;
 
   /* v0.7.1: evaluasi hanya saat jendela penuh, dan pakai rasio langsung.
      Ambang efektif dengan window 8: naik ≥ 6/8 (75%), turun ≤ 2/8 (25%).
@@ -1838,7 +1873,38 @@ function pickNext(){
     srcFilter: state.srcFilter, principle: state.principle
   });
 }
-function nextSoal(){
+/* Fase 2C: dispatcher — mode server ambil soal dari /next, latihan
+   lokal dari bank lokal. */
+async function nextSoal(){
+  if(state.awaitingConfidence) return;
+  if(state.noPlay) return;
+  if(state.serverMode){
+    let body;
+    if(state.session.active){
+      body = { session_id: state.session.serverSessionId };
+    } else {
+      body = {};
+      if(state.mode && state.mode !== "all") body.type = state.mode;
+      if(state.principle && state.principle !== "all")
+        body.principle = state.principle;
+      if(state.diff) body.difficulty = state.diff;
+      /* srcFilter (template/statis) tidak didukung /next server:
+         server mengacak sendiri (statis 30% bila keduanya ada). */
+    }
+    await fetchNextSoal(body, inst => {
+      if(state.session.active && inst.distance !== undefined){
+        state.session.targetDistance = inst.distance;
+      }
+      updateLockState();
+      /* Jarak sesi dihitung server saat /next (replay jawaban) — panel
+         harus digambar ulang di sini, bukan hanya sesudah commit. */
+      drawSession();
+    }, () => nextSoalLocal());
+    return;
+  }
+  nextSoalLocal();
+}
+function nextSoalLocal(){
   /* v0.7.1: jangan buang jawaban yang belum dikonfirmasi */
   if(state.awaitingConfidence) return;
 
@@ -1867,16 +1933,7 @@ function nextSoal(){
   }
 
   if(!soal){
-    els.prompt.textContent = "Tidak ada soal untuk kombinasi filter ini.";
-    els.inputs.innerHTML = "";
-    els.confSlot.innerHTML = "";
-    els.explain.hidden = true;
-    els.nextInline.style.display = "none";
-    state.soal = null;
-    els.mId.textContent = "—"; els.mTpl.textContent = "—";
-    els.mDom.textContent = "—"; els.mDif.textContent = "—";
-    els.mKind.textContent = "—"; els.mPrinciple.textContent = "—";
-    els.mDist.textContent = "—"; els.mSession.textContent = "";
+    showNoSoal("Tidak ada soal untuk kombinasi filter ini.");
     return;
   }
   state.lastKey = soal.template_id || soal.id;
@@ -1996,6 +2053,14 @@ $("src-filter").addEventListener("click", e => {
 });
 
 $("reset-stats").addEventListener("click", () => {
+  /* Fase 2C mode server: tombol disembunyikan (statistik di server
+     tidak bisa dihapus dari sini); penjaga ini hanya bila tombol
+     sempat tampil — cukup akhiri sesi, jangan hapus statistik. */
+  if(state.serverMode){
+    if(state.session.active && !confirm("Akhiri sesi aktif?")) return;
+    if(state.session.active) endSession();
+    return;
+  }
   /* v0.7.1: reset juga diizinkan saat sesi aktif, dengan konfirmasi berbeda */
   const msg = state.session.active
     ? "Sesi aktif akan diakhiri, lalu semua statistik dihapus. Lanjutkan?"
@@ -2014,7 +2079,11 @@ $("reset-stats").addEventListener("click", () => {
    ============================================================ */
 initCoreEvents();
 initDatasetUI();
-loadFromApiOrFile().then(() => {
+/* Fase 2C: tentukan mode dulu (server / lokal / login) SEBELUM
+   memuat bank, agar pemuatan bank sudah memakai cabang yang benar. */
+initServerMode().then(async mode => {
+  showModeBanner(mode === "login" ? "none" : mode);
+  await loadFromApiOrFile();
   runValidation();
   drawStats();
   drawPrincipleList();
@@ -2022,7 +2091,14 @@ loadFromApiOrFile().then(() => {
   drawBankStatus();
   drawDatasetPanel();
   updateLockState();
-  nextSoal();
+  if(mode === "login"){
+    showLoginNotice();
+    return;
+  }
+  /* Bila bank sudah menampilkan soal (lewat refreshAfterDatasetChange),
+     jangan tarik soal kedua. Pengambilan server yang sedang berjalan
+     juga jangan diduplikasi (nextPending). */
+  if(!state.soal && !state.nextPending) nextSoal();
 });
 </script>
 </body>
