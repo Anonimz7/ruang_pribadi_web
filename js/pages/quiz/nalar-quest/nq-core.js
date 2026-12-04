@@ -80,7 +80,7 @@ let STATIC_BANK = [];    /* diisi saat boot */
 */
 const API_CONFIG = {
   enabled: true,
-  baseUrl: "https://www.onix.my.id",
+  baseUrl: "https://www.onetime.my.id",
   endpoints: {
     dataset: "/api/nalarquest/bank",
     question: "/api/question",
