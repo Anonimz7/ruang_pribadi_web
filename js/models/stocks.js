@@ -22,6 +22,7 @@ export class StockProfile extends StockListItem {
   constructor(data = {}) {
     super(data);
     this.coreBusiness = data.core_business || null;
+    this.detailBisnis = data.detail_bisnis || null;
     this.remarksText = data.remarks_text || null;
     this.remarksSegments = data.remarks_segments || null;
   }

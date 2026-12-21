@@ -15,7 +15,8 @@ import { spinnerCardHtml } from '../../ui/loading.js';
    hanya ada di halaman analisis saham. */
 function StockInfoCardRemarks(stock) {
   const hasSector = !!(stock.sector || stock.primarySector);
-  const hasCore = !!(stock.coreBusiness && stock.coreBusiness.length > 0);
+  const businessText = stock.detailBisnis || stock.coreBusiness;
+  const hasCore = !!(businessText && businessText.length > 0);
   const hasRemarks = !!stock.remarksText;
   if (!hasSector && !hasCore && !hasRemarks && stock.labelDelisted == null) return null;
   const card = createEl('div', { class: 'card', style: { marginTop: 'var(--s-3)', background: 'var(--c-surface-2)' } });
@@ -44,13 +45,13 @@ function StockInfoCardRemarks(stock) {
     html += `<div style="display:flex;gap:var(--s-1);flex-wrap:wrap;margin-top:var(--s-2);">`;
     if (stock.sector) { const b = StockSectorBadge(stock.sector); if (b) html += b.outerHTML; }
     if (stock.primarySector) { const b = StockSectorBadge(stock.primarySector, true); if (b) html += b.outerHTML; }
-    if (stock.subSector) { const b = StockSectorBadge(stock.subSector, true); if (b) html += b.outerHTML; }
+    if (stock.subSector && stock.subSector !== stock.primarySector) { const b = StockSectorBadge(stock.subSector, true); if (b) html += b.outerHTML; }
     html += `</div>`;
   }
   if (hasCore) {
     html += `<div style="margin-top:var(--s-3);padding-top:var(--s-3);border-top:1px solid var(--c-border);">
-      <div style="font-size:var(--text-xs);font-weight:600;color:var(--c-text-2);margin-bottom:var(--s-1);">Core Business</div>
-      <p style="font-size:var(--text-sm);line-height:1.5;color:var(--c-text-2);">${stock.coreBusiness}</p>
+      <div style="font-size:var(--text-xs);font-weight:600;color:var(--c-text-2);margin-bottom:var(--s-1);">Business Detail</div>
+      <p style="font-size:var(--text-sm);line-height:1.5;color:var(--c-text-2);">${businessText}</p>
     </div>`;
     const query = encodeURIComponent(`What is ${stock.ticker} stock (${stock.companyName})?`);
     html += `<a href="https://www.google.com/search?udm=50&q=${query}" target="_blank" rel="noopener" class="btn btn--secondary stocks-page__learn-btn" style="margin-top:var(--s-3);font-size:var(--text-sm);">Learn about ${stock.companyName}</a>`;

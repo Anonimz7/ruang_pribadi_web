@@ -4,16 +4,16 @@ import { icons } from './icons.js';
 
 const SECTOR_COLORS = {
   'Energi': '#E86452',
-  'Primer': '#6DC8EC',
-  'Layanan Kesehatan': '#00C87A',
+  'Bahan Baku': '#B07D4F',
   'Industri': '#F6903D',
+  'Konsumen Primer': '#5AD8A6',
+  'Konsumen Non-Primer': '#F6C022',
+  'Kesehatan': '#00C87A',
   'Keuangan': '#5B8FF9',
-  'Utilitas': '#9270CA',
-  'Teknologi': '#7B61FF',
-  'Konsumer Non-Siklis': '#5AD8A6',
-  'Konsumer Siklis': '#F6C022',
   'Properti & Real Estat': '#D94B4B',
+  'Teknologi': '#7B61FF',
   'Infrastruktur': '#90A4AE',
+  'Transportasi & Logistik': '#26A6C9',
 };
 
 export function sectorColor(sector) {
@@ -130,7 +130,8 @@ function showReasonModal(reason) {
 
 export function StockInfoCard(stock) {
   const hasSector = !!(stock.sector || stock.primarySector);
-  const hasCore = !!(stock.coreBusiness && stock.coreBusiness.length > 0);
+  const businessText = stock.detailBisnis || stock.coreBusiness;
+  const hasCore = !!(businessText && businessText.length > 0);
   if (!hasSector && !hasCore && stock.labelDelisted == null) return null;
 
   const card = createEl('div', {
@@ -164,7 +165,7 @@ export function StockInfoCard(stock) {
       const b = StockSectorBadge(stock.primarySector, true);
       if (b) html += b.outerHTML;
     }
-    if (stock.subSector) {
+    if (stock.subSector && stock.subSector !== stock.primarySector) {
       const b = StockSectorBadge(stock.subSector, true);
       if (b) html += b.outerHTML;
     }
@@ -173,8 +174,8 @@ export function StockInfoCard(stock) {
 
   if (hasCore) {
     html += `<div style="margin-top:var(--s-3);padding-top:var(--s-3);border-top:1px solid var(--c-border);">
-      <div style="font-size:var(--text-xs);font-weight:600;color:var(--c-text-2);margin-bottom:var(--s-1);">Bisnis Inti</div>
-      <p style="font-size:var(--text-sm);line-height:1.5;color:var(--c-text-2);">${stock.coreBusiness}</p>
+      <div style="font-size:var(--text-xs);font-weight:600;color:var(--c-text-2);margin-bottom:var(--s-1);">Detail Bisnis</div>
+      <p style="font-size:var(--text-sm);line-height:1.5;color:var(--c-text-2);">${businessText}</p>
     </div>`;
     const query = encodeURIComponent(`Apa itu saham ${stock.ticker} (${stock.companyName})?`);
     html += `<a href="https://www.google.com/search?udm=50&q=${query}" target="_blank" rel="noopener" class="btn btn--secondary" style="margin-top:var(--s-3);width:100%;font-size:var(--text-sm);justify-content:center;">${icons['search']} Pelajari ${stock.companyName}</a>`;
