@@ -889,7 +889,7 @@ function buildPositionStats(fp) {
   const warnaArah = (v) => v >= 0 ? '#00A86B' : '#D94B4B';
   const netHtml = `<span style="color:${warnaArah(fp.net_30d)};">${formatNilaiSingkat(fp.net_30d)}</span> / <span style="color:${warnaArah(fp.net_90d)};">${formatNilaiSingkat(fp.net_90d)}</span>`;
   wrap.innerHTML = `
-    <div style="font-size:var(--text-md);font-weight:700;margin-bottom:var(--s-3);">CUMULATIVE FOREIGN POSITION</div>
+    <div style="font-size:var(--text-md);font-weight:700;margin-bottom:var(--s-3);">Cumulative foreign position</div>
     <div style="display:flex;gap:var(--s-2);flex-wrap:wrap;">
       ${kotakStatistikHtml('Highest · ' + dateLabelYear(fp.peak_date), formatNilaiSingkat(fp.peak), '#00A86B')}
       ${kotakStatistikHtml('Lowest · ' + dateLabelYear(fp.trough_date), formatNilaiSingkat(fp.trough), '#D94B4B')}
@@ -1138,7 +1138,7 @@ function buildFinancialSection(fin) {
   const hasHist = (fin.valuation_history || []).length > 0;
 
   wrap.innerHTML = `
-    <div style="font-size:var(--text-md);font-weight:700;margin-bottom:2px;">FUNDAMENTAL — LAPORAN KEUANGAN (XBRL)</div>
+    <div style="font-size:var(--text-md);font-weight:700;margin-bottom:2px;">Fundamental</div>
     <div style="font-size:var(--text-xs);color:var(--c-text-3);margin-bottom:var(--s-3);">Ratio basis: ${basisTxt} · live PER/P/B as of ${v.price_date ? dateLabel(v.price_date) : '-'} · ${medNote}</div>
     <div style="display:flex;gap:var(--s-2);flex-wrap:wrap;margin-bottom:var(--s-2);">
       ${ratioCard('ROE', fmtFracPct(rl && rl.roe), med.roe != null ? fmtFracPct(med.roe) : '', '#00A86B', sparklineSvg(annualRoe, '#00A86B'))}

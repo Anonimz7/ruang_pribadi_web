@@ -23,7 +23,7 @@ export function render() {
   const headText = createEl('div', {}, []);
   headText.appendChild(createEl('h1', {}, ['Pemantauan Data']));
   headText.appendChild(createEl('p', { style: { color: 'var(--c-text-2)', marginBottom: 'var(--s-5)' } },
-    ['Terakhir di-update per jenis data. XBRL menampilkan TW terakhir dan saham yang belum lengkap.']));
+    ['Terakhir di-update per jenis data. Laporan keuangan menampilkan TW terakhir dan saham yang belum lengkap.']));
   const refreshBtn = createEl('button', { class: 'btn btn--ghost btn--sm', title: 'Muat ulang' }, []);
   refreshBtn.innerHTML = icons['refresh'];
   refreshBtn.addEventListener('click', load);
@@ -66,7 +66,7 @@ export function render() {
       if (state.data) state.data.xbrl = res.xbrl;
       else state.data = res;
     } catch (e) {
-      toast('Gagal memuat data XBRL', { type: 'error' });
+      toast('Gagal memuat data laporan keuangan', { type: 'error' });
     }
     state.xbrlLoading = false;
     renderXbrl();
@@ -104,7 +104,7 @@ export function render() {
     xbrlCard.innerHTML = '';
     const head = createEl('div', { class: 'card__head' }, []);
     const titleWrap = createEl('div', {}, []);
-    titleWrap.innerHTML = '<div class="card__title">XBRL — Laporan Keuangan</div>';
+    titleWrap.innerHTML = '<div class="card__title">Laporan Keuangan</div>';
     const headRight = createEl('div', { style: { display: 'flex', gap: 'var(--s-2)', alignItems: 'center' } }, []);
     headRight.appendChild(createEl('span', { style: { fontSize: 'var(--text-sm)', color: 'var(--c-text-2)' } }, ['Periode:']));
     const sel = createEl('select', { style: { padding: 'var(--s-2) var(--s-3)' } }, []);
@@ -125,7 +125,7 @@ export function render() {
     if (state.loading || state.xbrlLoading) {
       body.innerHTML = loadingBody();
     } else if (!d) {
-      body.innerHTML = '<p style="color:var(--c-text-3);font-size:var(--text-sm);">Gagal memuat status XBRL.</p>';
+      body.innerHTML = '<p style="color:var(--c-text-3);font-size:var(--text-sm);">Gagal memuat status laporan keuangan.</p>';
     } else {
       const grid = createEl('div', { class: 'idx-upload__status-grid' }, []);
       [

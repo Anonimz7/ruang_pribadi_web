@@ -259,7 +259,7 @@ function renderMarket() {
   const divergence = d.divergence;
   if (divergence != null) {
     if (divergence.length) {
-      el.appendChild(buildTable('DIVERGENCE — PRICE/FLOW UP, FUNDAMENTALS LAGGING', ['Ticker', 'Company', 'Price Change', 'Net foreign flow', 'Profit YoY', 'Quality', 'Signal'], divergence.map(r => ({
+      el.appendChild(buildTable('Divergence — price/flow up, fundamentals lagging', ['Ticker', 'Company', 'Price Change', 'Net foreign flow', 'Profit YoY', 'Quality', 'Signal'], divergence.map(r => ({
         ticker: r.ticker, company: r.company_name,
         priceChange: fmtSignedPctFrac(r.price_change), netForeign: r.net_flow_val,
         profitYoy: fmtSignedPctFrac(r.profit_yoy), quality: qualityChip(r.quality),
@@ -302,7 +302,7 @@ function buildScreenerSection() {
   const sel = inp + 'width:auto;';
   const lab = 'display:flex;flex-direction:column;gap:var(--s-1);font-size:var(--text-xs);color:var(--c-text-3);';
   wrap.innerHTML = `
-    <div style="font-size:var(--text-md);font-weight:700;margin-bottom:var(--s-3);">SCREENER — FUNDAMENTAL + FOREIGN FLOW</div>
+    <div style="font-size:var(--text-md);font-weight:700;margin-bottom:var(--s-3);">Screener — fundamental + foreign flow</div>
     <div style="display:flex;gap:var(--s-3);flex-wrap:wrap;align-items:flex-end;margin-bottom:var(--s-3);">
       <label style="${lab}">ROE min (%)<input id="scr-roe" type="number" step="any" placeholder="e.g. 10" style="${inp}"></label>
       <label style="${lab}">Profit YoY min (%)<input id="scr-yoy" type="number" step="any" placeholder="e.g. 0" style="${inp}"></label>
@@ -330,7 +330,7 @@ function buildScreenerSection() {
         </select></label>
       <button id="scr-apply" class="btn btn--primary btn--sm" type="button">Apply</button>
     </div>
-    <div id="scr-result" style="font-size:var(--text-sm);color:var(--c-text-3);">Set the filters, then click Apply. The screener covers all issuers that already have XBRL fundamental data — it does not load automatically. The flow window follows the day selector above.</div>`;
+    <div id="scr-result" style="font-size:var(--text-sm);color:var(--c-text-3);">Set the filters, then click Apply. The screener covers all issuers that already have fundamental data — it does not load automatically. The flow window follows the day selector above.</div>`;
   const result = wrap.querySelector('#scr-result');
   const run = async () => {
     const num = id => { const v = wrap.querySelector(id).value.trim(); return v === '' ? null : Number(v); };
@@ -440,7 +440,7 @@ function buildDailyFlowSection(acc, dist, dateStr) {
     </div>`;
   const wrap = createEl('div', { style: { marginBottom: 'var(--s-6)' } });
   wrap.innerHTML = `
-    <div style="font-size:var(--text-md);font-weight:700;">TOP DAILY NET FOREIGN FLOW</div>
+    <div style="font-size:var(--text-md);font-weight:700;">Top daily net foreign flow</div>
     <div style="font-size:var(--text-xs);color:var(--c-text-3);margin:2px 0 var(--s-3);">Top 10 stocks by net foreign flow &middot; ${dl} &middot; last 1 day</div>
     <div style="display:flex;gap:var(--s-4);flex-wrap:wrap;">
       ${tabelPeringkatHtml('TOP NET BUY', acc, '#00A86B')}
