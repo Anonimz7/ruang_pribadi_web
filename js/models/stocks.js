@@ -23,6 +23,8 @@ export class StockProfile extends StockListItem {
     super(data);
     this.coreBusiness = data.core_business || null;
     this.detailBisnis = data.detail_bisnis || null;
+    this.lastAuditedYear = data.last_audited_year ?? null;
+    this.firstTradeDate = data.first_trade_date || null;
     this.remarksText = data.remarks_text || null;
     this.remarksSegments = data.remarks_segments || null;
   }

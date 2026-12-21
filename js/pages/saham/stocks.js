@@ -6,7 +6,7 @@ import { toast } from '../../ui/toast.js';
 import { loadApexCharts, buildBaseOptions, renderChart, destroyChart, normalizeDate, toTs, buildLineChartApex, buildBarChartApex, buildPositionChartApex, createChartPanel } from '../../ui/chart.js';
 const chartPanel = createChartPanel('stocks-page');
 import { fmtPrice, formatNilaiSingkat, dateLabel, dateLabelYear } from '../../utils/format.js';
-import { StockSectorBadge, DelistedBadge } from '../../ui/stock-widgets.js';
+import { StockSectorBadge, DelistedBadge, AuditWarningBadge } from '../../ui/stock-widgets.js';
 import { StockListItem, StockDataPoint, StockSummary, StockAnalysis } from '../../models/stocks.js';
 import { spinnerCardHtml } from '../../ui/loading.js';
 
@@ -48,6 +48,8 @@ function StockInfoCardRemarks(stock) {
     if (stock.subSector && stock.subSector !== stock.primarySector) { const b = StockSectorBadge(stock.subSector, true); if (b) html += b.outerHTML; }
     html += `</div>`;
   }
+  const auditBadge = AuditWarningBadge(stock, 'en');
+  if (auditBadge) html += `<div style="margin-top:var(--s-2);">${auditBadge.outerHTML}</div>`;
   if (hasCore) {
     html += `<div style="margin-top:var(--s-3);padding-top:var(--s-3);border-top:1px solid var(--c-border);">
       <div style="font-size:var(--text-xs);font-weight:600;color:var(--c-text-2);margin-bottom:var(--s-1);">Business Detail</div>

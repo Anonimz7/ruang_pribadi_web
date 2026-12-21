@@ -128,6 +128,53 @@ function showReasonModal(reason) {
   overlay.onclick = (e) => { if (e.target === overlay) close(); };
 }
 
+
+/* Label peringatan laporan audit. Tiga keadaan:
+   - IPO sesudah tahun buku target: netral, belum waktunya audit.
+   - April-Juni tahun berikutnya: kuning, audit terlambat terbit.
+   - Juli ke atas: merah, tidak ada laporan audit tahun target.
+   Januari-Maret tidak ada label, masih masa tenggat resmi. */
+export function auditWarning(stock, lang = 'id') {
+  const now = new Date();
+  const targetYear = now.getFullYear() - 1;
+  if (stock.lastAuditedYear != null && stock.lastAuditedYear >= targetYear) return null;
+  const firstYear = stock.firstTradeDate ? Number(String(stock.firstTradeDate).slice(0, 4)) : null;
+  if (firstYear && firstYear > targetYear) {
+    return { tone: 'neutral', text: lang === 'en'
+      ? `IPO ${firstYear} — first audited report: FY${firstYear}`
+      : `IPO ${firstYear} — audit pertama tahun buku ${firstYear}` };
+  }
+  const month = now.getMonth() + 1;
+  if (month <= 3) return null;
+  if (month <= 6) {
+    return { tone: 'warning', text: lang === 'en'
+      ? `Audited FY${targetYear} report not yet published`
+      : `Laporan audit ${targetYear} belum terbit` };
+  }
+  return { tone: 'danger', text: lang === 'en'
+    ? `No audited FY${targetYear} financial report`
+    : `Tidak ada laporan keuangan audit ${targetYear}` };
+}
+
+export function AuditWarningBadge(stock, lang = 'id') {
+  const warning = auditWarning(stock, lang);
+  if (!warning) return null;
+  const colors = {
+    neutral: ['var(--c-surface-2)', 'var(--c-text-2)'],
+    warning: ['rgba(246,192,34,0.15)', '#B58900'],
+    danger: ['rgba(217,75,75,0.12)', 'var(--c-danger)'],
+  }[warning.tone];
+  return createEl('span', {
+    class: 'audit-warning-badge',
+    style: {
+      display: 'inline-flex', alignItems: 'center', gap: '4px',
+      padding: '2px 8px', borderRadius: '999px',
+      fontSize: 'var(--text-xs)', fontWeight: '600',
+      background: colors[0], color: colors[1],
+    },
+  }, [warning.text]);
+}
+
 export function StockInfoCard(stock) {
   const hasSector = !!(stock.sector || stock.primarySector);
   const businessText = stock.detailBisnis || stock.coreBusiness;
@@ -171,6 +218,9 @@ export function StockInfoCard(stock) {
     }
     html += `</div>`;
   }
+
+  const auditBadge = AuditWarningBadge(stock);
+  if (auditBadge) html += `<div style="margin-top:var(--s-2);">${auditBadge.outerHTML}</div>`;
 
   if (hasCore) {
     html += `<div style="margin-top:var(--s-3);padding-top:var(--s-3);border-top:1px solid var(--c-border);">
