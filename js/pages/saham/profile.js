@@ -173,7 +173,7 @@ function buildPasswordCard() {
 
     if (!op || !np || !cp) { toast('All fields are required', { type: 'error' }); return; }
     if (np !== cp) { toast('New passwords do not match', { type: 'error' }); return; }
-    if (np.length < 4) { toast('Password must be at least 4 characters', { type: 'error' }); return; }
+    if (np.length < 8) { toast('Password must be at least 8 characters', { type: 'error' }); return; }
 
     changing = true;
     renderBtn();

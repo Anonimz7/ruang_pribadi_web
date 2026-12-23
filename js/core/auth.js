@@ -122,10 +122,17 @@ export const Auth = {
   },
 
   async changePassword(oldPassword, newPassword) {
-    return await Api.put('/auth/change-password', {
+    const r = await Api.put('/auth/change-password', {
       old_password: oldPassword,
       new_password: newPassword,
     });
+    // Ganti password mencabut token lama (pwdv tidak cocok lagi);
+    // backend mengembalikan token segar dan sesi harus diganti
+    // sekarang, kalau tidak request berikutnya 401 auto-logout.
+    if (r?.access_token) {
+      saveSession(r.access_token, r.user ?? store.user ?? {});
+    }
+    return r;
   },
 
   /**
