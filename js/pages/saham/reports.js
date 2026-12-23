@@ -2,6 +2,7 @@
 import { createEl } from '../../utils/dom.js';
 import { icons } from '../../ui/icons.js';
 import Api from '../../core/api.js';
+import { Auth } from '../../core/auth.js';
 import { toast } from '../../ui/toast.js';
 import { formatBytes } from '../../utils/format.js';
 
@@ -49,7 +50,7 @@ function fileRowHtml(f) {
         <div>${formatSize(f)}</div>
       </div>
       <a href="${downloadUrl(f.path)}" class="btn btn--secondary btn--sm" title="Download" aria-label="Download ${name}">${icons['download']}</a>
-      <button type="button" class="btn btn--ghost btn--sm" data-delete="${f.path}" title="Delete" aria-label="Delete ${name}" style="color:var(--c-danger);">${icons['trash']}</button>
+      ${Auth.isAdmin() ? `<button type="button" class="btn btn--ghost btn--sm" data-delete="${f.path}" title="Delete" aria-label="Delete ${name}" style="color:var(--c-danger);">${icons['trash']}</button>` : ''}
     </div>
   `;
 }
