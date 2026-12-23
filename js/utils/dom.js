@@ -4,6 +4,35 @@ export const $$ = (sel, ctx = document) => [...ctx.querySelectorAll(sel)];
 export const on = (el, evt, fn, opts) => el.addEventListener(evt, fn, opts);
 export const off = (el, evt, fn) => el.removeEventListener(evt, fn);
 
+// PENTING (audit keamanan 2026-12-22, temuan K-3):
+// Semua data tak tepercaya (username, judul/URL berita hasil scraping,
+// nama perusahaan) yang masuk innerHTML wajib lewat escapeHtml, dan URL
+// untuk href wajib lewat safeUrl. JWT tersimpan di localStorage, jadi
+// satu XSS yang lolos berarti token admin bisa dicuri utuh.
+export function escapeHtml(value) {
+  return String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+export function safeUrlRaw(value) {
+  try {
+    const url = new URL(String(value ?? ''), window.location.origin);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return '#';
+    return url.href;
+  } catch {
+    return '#';
+  }
+}
+
+// Untuk interpolasi ke atribut HTML; untuk properti DOM pakai safeUrlRaw.
+export function safeUrl(value) {
+  return escapeHtml(safeUrlRaw(value));
+}
+
 export function html(strings, ...values) {
   const tmpl = document.createElement('template');
   tmpl.innerHTML = strings.reduce((acc, str, i) => acc + str + (values[i] ?? ''), '');

@@ -1,5 +1,5 @@
 /* pages/index-saham.js — Index Saham (custom indices) — VNPC: list → detail → manage */
-import { createEl } from '../../utils/dom.js';
+import { createEl, escapeHtml } from '../../utils/dom.js';
 import { icons } from '../../ui/icons.js';
 import { store } from '../../core/state.js';
 import { Auth } from '../../core/auth.js';
@@ -470,7 +470,7 @@ export function render() {
       tr.innerHTML = `
         <td style="color:var(--c-text-3);">${i + 1}</td>
         <td style="font-weight:600;">${m.ticker}</td>
-        <td style="font-size:var(--text-sm);color:var(--c-text-2);">${m.company_name || '-'}</td>
+        <td style="font-size:var(--text-sm);color:var(--c-text-2);">${escapeHtml(m.company_name || '-')}</td>
         <td>${sectorBadge ? sectorBadge.outerHTML : '<span class="badge badge--neutral">-</span>'}</td>
         ${idx.weighting_mode === 'custom' ? `<td>${m.weight_pct != null ? m.weight_pct.toLocaleString('en-US') + '%' : '-'}</td>` : ''}
         <td style="white-space:nowrap;">${badge.outerHTML}</td>`;

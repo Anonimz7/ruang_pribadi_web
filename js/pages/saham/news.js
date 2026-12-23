@@ -1,5 +1,5 @@
 /* pages/news.js — News Intelligence with API integration */
-import { createEl } from '../../utils/dom.js';
+import { createEl, escapeHtml, safeUrl, safeUrlRaw } from '../../utils/dom.js';
 import { icons } from '../../ui/icons.js';
 import Api, { ApiError } from '../../core/api.js';
 import { toast } from '../../ui/toast.js';
@@ -235,15 +235,15 @@ export function render() {
         </div>
         <div style="flex:1;min-width:0;">
           <div style="font-weight:600;margin-bottom:var(--s-1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-            <a href="${a.url || '#'}" target="_blank" rel="noopener">${a.title}</a>
+            <a href="${safeUrl(a.url)}" target="_blank" rel="noopener">${escapeHtml(a.title)}</a>
           </div>
           <div style="display:flex;gap:var(--s-3);align-items:center;font-size:var(--text-xs);color:var(--c-text-3);flex-wrap:wrap;">
-            <span class="badge badge--neutral">${a.domain || 'unknown'}</span>
+            <span class="badge badge--neutral">${escapeHtml(a.domain || 'unknown')}</span>
             <span>${formatTimeAgo(a.pub_display)}</span>
-            <span class="badge badge--primary">${a.language || 'en'}</span>
+            <span class="badge badge--primary">${escapeHtml(a.language || 'en')}</span>
           </div>
         </div>
-        <a href="${a.url || '#'}" target="_blank" rel="noopener" class="btn btn--ghost btn--sm" title="Open">${icons['chevron-right']}</a>
+        <a href="${safeUrl(a.url)}" target="_blank" rel="noopener" class="btn btn--ghost btn--sm" title="Open">${icons['chevron-right']}</a>
       `;
       list.appendChild(item);
     });
@@ -323,7 +323,7 @@ const AVATAR_COLORS = ['#5B8DEF', '#E07B54', '#4CAF7D', '#9B6FE0', '#D9A13B', '#
         <span class="news-topic__badge">${g.count}</span>
         <span style="flex:1;min-width:0;">
           <div class="news-topic__title">
-            <a href="${master.url}" target="_blank" rel="noopener">${master.title}</a>
+            <a href="${safeUrl(master.url)}" target="_blank" rel="noopener">${escapeHtml(master.title)}</a>
           </div>
           <div class="news-topic__meta">
             ${domains.map(d => `<span class="news-topic__avatar" data-domain="${d}">${d.substring(0, 1).toUpperCase()}</span>`).join('')}
@@ -341,14 +341,14 @@ const AVATAR_COLORS = ['#5B8DEF', '#E07B54', '#4CAF7D', '#9B6FE0', '#D9A13B', '#
 
       related.forEach(r => {
         const item = createEl('a');
-        item.href = r.url;
+        item.href = safeUrlRaw(r.url);
         item.target = '_blank';
         item.rel = 'noopener';
         item.className = 'news-topic__related';
         item.innerHTML = `
           <span class="news-topic__dot"></span>
-          <span class="news-topic__avatar news-topic__avatar--sm" data-domain="${r.domain}">${r.domain.substring(0, 1).toUpperCase()}</span>
-          <span class="news-topic__related-title">${r.title}</span>
+          <span class="news-topic__avatar news-topic__avatar--sm" data-domain="${escapeHtml(r.domain)}">${escapeHtml(String(r.domain || '?').substring(0, 1).toUpperCase())}</span>
+          <span class="news-topic__related-title">${escapeHtml(r.title)}</span>
         `;
         relatedBox.appendChild(item);
       });
@@ -407,10 +407,10 @@ const AVATAR_COLORS = ['#5B8DEF', '#E07B54', '#4CAF7D', '#9B6FE0', '#D9A13B', '#
         <span class="news-topic__dot--single"></span>
         <span style="flex:1;min-width:0;">
           <div class="news-topic__title">
-            <a href="${master.url}" target="_blank" rel="noopener">${master.title}</a>
+            <a href="${safeUrl(master.url)}" target="_blank" rel="noopener">${escapeHtml(master.title)}</a>
           </div>
           <div class="news-topic__meta">
-            <span class="news-topic__avatar" data-domain="${master.domain}">${master.domain.substring(0, 1).toUpperCase()}</span>
+            <span class="news-topic__avatar" data-domain="${escapeHtml(master.domain)}">${escapeHtml(String(master.domain || '?').substring(0, 1).toUpperCase())}</span>
             <span>${formatTimeAgo(master.pub_display)}</span>
             <span class="news-topic__lang">${master.language || 'en'}</span>
           </div>

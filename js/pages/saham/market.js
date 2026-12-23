@@ -1,5 +1,5 @@
 /* pages/market.js — Market Overview (Anti-Slop, ApexCharts) */
-import { $, on, createEl } from '../../utils/dom.js';
+import { $, on, createEl, escapeHtml } from '../../utils/dom.js';
 import { icons } from '../../ui/icons.js';
 import Api from '../../core/api.js';
 import { toast } from '../../ui/toast.js';
@@ -431,7 +431,7 @@ function buildDailyFlowSection(acc, dist, dateStr) {
           <tbody>
             ${rows.map(r => `<tr>
               <td style="font-weight:600;font-size:var(--text-sm);"><a href="#/saham/stocks" style="color:var(--c-primary);" onclick="localStorage.setItem('stocks_initial_ticker','${r.ticker}')">${r.ticker}</a></td>
-              <td style="font-size:var(--text-sm);">${r.company_name || '-'}</td>
+              <td style="font-size:var(--text-sm);">${escapeHtml(r.company_name || '-')}</td>
               <td style="font-size:var(--text-sm);text-align:right;color:${color};font-weight:600;">${formatNilaiSingkat(r.net_flow_val)}</td>
             </tr>`).join('')}
           </tbody>

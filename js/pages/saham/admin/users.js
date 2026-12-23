@@ -1,5 +1,5 @@
 /* pages/saham/admin/users.js — User Permissions Management (tier-only) */
-import { createEl } from '../../../utils/dom.js';
+import { createEl, escapeHtml } from '../../../utils/dom.js';
 import { icons } from '../../../ui/icons.js';
 import Api from '../../../core/api.js';
 import { toast } from '../../../ui/toast.js';
@@ -117,12 +117,12 @@ export function render() {
     const tr = createEl('tr', {});
 
     const tdUser = createEl('td');
-    tdUser.innerHTML = `<span style="font-weight:500;white-space:nowrap;">${u.username}</span>${isMain ? ' <span class="badge badge--neutral" title="Main admin">main</span>' : ''}`;
+    tdUser.innerHTML = `<span style="font-weight:500;white-space:nowrap;">${escapeHtml(u.username)}</span>${isMain ? ' <span class="badge badge--neutral" title="Main admin">main</span>' : ''}`;
     tr.appendChild(tdUser);
 
     const tdTier = createEl('td');
     const tierTone = { admin: 'danger', premium: 'primary', member: 'success', guest: 'neutral' }[u.tier] || 'neutral';
-    tdTier.innerHTML = `<span class="badge badge--${tierTone}">${u.tier} (${u.rank ?? '?'})</span>`;
+    tdTier.innerHTML = `<span class="badge badge--${tierTone}">${escapeHtml(u.tier)} (${u.rank ?? '?'})</span>`;
     tr.appendChild(tdTier);
 
     const tdLogin = createEl('td');
@@ -225,7 +225,7 @@ export function render() {
     form.innerHTML = `
       <div class="field">
         <label class="field__label">Username</label>
-        <input type="text" class="field__input" value="${user.username}" readonly>
+        <input type="text" class="field__input" value="${escapeHtml(user.username)}" readonly>
       </div>
       <div class="field">
         <label class="field__label">Tier</label>
