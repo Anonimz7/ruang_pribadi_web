@@ -185,12 +185,12 @@ export function render() {
       type: 'button',
       class: 'btn ' + (maintenance ? 'btn--accent' : 'btn--danger'),
     }, [maintenance ? 'Disable Maintenance' : 'Enable Maintenance']);
-    mtnBtn.addEventListener('click', toggleMaintenance);
+    mtnBtn.addEventListener('click', () => toggleMaintenance(mtnBtn));
     const regBtn = createEl('button', {
       type: 'button',
       class: 'btn ' + (regEnabled ? 'btn--warn' : 'btn--accent'),
     }, [regEnabled ? 'Disable Registration' : 'Enable Registration']);
-    regBtn.addEventListener('click', toggleRegistration);
+    regBtn.addEventListener('click', () => toggleRegistration(regBtn));
     toggles.append(mtnBtn, regBtn);
     dashboardPane.appendChild(toggles);
 
@@ -292,21 +292,31 @@ export function render() {
     return banner;
   }
 
-  async function toggleMaintenance() {
+  // Audit A12: kirim desired-state eksplisit (idempoten) dan disable
+  // tombol selama request, agar klik ganda tidak membalik dua kali.
+  async function toggleMaintenance(btn) {
+    const enabled = state.systemStatus?.status !== 'maintenance';
+    if (btn) btn.disabled = true;
     try {
-      await Api.post('/admin/maintenance');
+      await Api.post('/admin/maintenance', { enabled });
       await loadSystemStatus();
     } catch (e) {
       toast('Error: ' + (e.message || e), { type: 'error' });
+    } finally {
+      if (btn) btn.disabled = false;
     }
   }
 
-  async function toggleRegistration() {
+  async function toggleRegistration(btn) {
+    const enabled = !state.systemStatus?.registration_enabled;
+    if (btn) btn.disabled = true;
     try {
-      await Api.post('/admin/registration');
+      await Api.post('/admin/registration', { enabled });
       await loadSystemStatus();
     } catch (e) {
       toast('Error: ' + (e.message || e), { type: 'error' });
+    } finally {
+      if (btn) btn.disabled = false;
     }
   }
 
