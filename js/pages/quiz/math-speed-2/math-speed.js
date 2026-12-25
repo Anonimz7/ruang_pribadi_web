@@ -43,25 +43,55 @@ function genQuestion(op) {
   return { text: '1 + 1', ans: 2 };
 }
 
-function genSession(settings) {
-  const qs = [], seen = new Set();
-  while (qs.length < settings.questionsPerSession) {
-    const q = genQuestion(settings.operation);
-    if (!seen.has(q.text)) { seen.add(q.text); qs.push({ ...q, userAns: null, correct: false, time: 0, timeout: false }); }
+// Tiap operasi hanya punya 100 teks soal unik (a, b dalam 1..10), jadi
+// keunikan lintas sesi tidak bisa dituntut melebihi 100: untuk soal/sesi
+// 6-9 dan 11-19 total kebutuhan 102-114 soal dan loop lama tidak pernah
+// selesai. Soal diambil dari pool unik yang diacak; bila kebutuhan
+// melebihi pool, pengulangan hanya terjadi antar-sesi pada sesi terakhir
+// dan tidak pernah di dalam satu sesi. Batas percobaan menjaga loop tetap
+// berhenti walau generator berubah di kemudian hari.
+const QUESTION_POOL_SIZE = 100;
+const POOL_MAX_ATTEMPTS = 10000;
+
+function shuffledQuestionPool(op) {
+  const pool = [], seen = new Set();
+  for (let attempt = 0; attempt < POOL_MAX_ATTEMPTS && pool.length < QUESTION_POOL_SIZE; attempt++) {
+    const q = genQuestion(op);
+    if (!seen.has(q.text)) { seen.add(q.text); pool.push(q); }
   }
-  return qs;
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  return pool;
+}
+
+function toSessionQuestion(q) {
+  return { ...q, userAns: null, correct: false, time: 0, timeout: false };
+}
+
+function genSession(settings) {
+  const qps = Math.min(Math.max(1, settings.questionsPerSession | 0), QUESTION_POOL_SIZE);
+  return shuffledQuestionPool(settings.operation).slice(0, qps).map(toSessionQuestion);
 }
 
 function genAllSessions(settings) {
-  const total = Math.ceil(100 / settings.questionsPerSession);
-  const sessions = [], seen = new Set();
+  const qps = Math.min(Math.max(1, settings.questionsPerSession | 0), QUESTION_POOL_SIZE);
+  const total = Math.ceil(QUESTION_POOL_SIZE / qps);
+  const pool = shuffledQuestionPool(settings.operation);
+  const sessions = [];
   for (let i = 0; i < total; i++) {
-    const sess = [];
-    while (sess.length < settings.questionsPerSession) {
-      const q = genQuestion(settings.operation);
-      if (!seen.has(q.text)) { seen.add(q.text); sess.push({ ...q, userAns: null, correct: false, time: 0, timeout: false }); }
+    const sess = pool.slice(i * qps, (i + 1) * qps);
+    if (sess.length < qps) {
+      // Sesi terakhir kehabisan soal unik: isi dari pool yang sama,
+      // hindari teks yang sudah ada di sesi ini.
+      const inSession = new Set(sess.map(q => q.text));
+      for (const q of pool) {
+        if (sess.length >= qps) break;
+        if (!inSession.has(q.text)) { inSession.add(q.text); sess.push(q); }
+      }
     }
-    sessions.push(sess);
+    sessions.push(sess.map(toSessionQuestion));
   }
   return sessions;
 }
