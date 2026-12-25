@@ -43,7 +43,9 @@ export function createTable({ columns, rows, actions } = {}) {
       actions.forEach(act => {
         const btn = document.createElement('button');
         btn.className = 'btn btn--ghost btn--sm';
-        btn.innerHTML = act.icon || act.label;
+        // Ikon adalah SVG statis dari registry caller; label adalah teks.
+        if (act.icon) btn.innerHTML = act.icon;
+        else btn.textContent = act.label || '';
         btn.addEventListener('click', () => act.onClick(row));
         wrapActions.appendChild(btn);
       });

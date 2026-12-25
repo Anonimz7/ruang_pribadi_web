@@ -1,5 +1,5 @@
 /* ui/stock-widgets.js — StockSectorBadge, DelistedBadge, StockInfoCard */
-import { createEl, on } from '../utils/dom.js';
+import { createEl, on, escapeHtml } from '../utils/dom.js';
 import { icons } from './icons.js';
 
 const SECTOR_COLORS = {
@@ -99,7 +99,7 @@ function formatReasonLines(text) {
     const body = isBullet ? l.slice(2) : l;
     return `<div style="display:flex;align-items:flex-start;gap:var(--s-2);${i < lines.length - 1 ? 'margin-bottom:var(--s-2);' : ''}">
       ${isBullet ? '<span style="flex-shrink:0;font-size:var(--text-sm);line-height:1.6;color:var(--c-text-3);">•</span>' : ''}
-      <span style="flex:1;font-size:var(--text-sm);line-height:1.6;color:var(--c-text);">${body}</span>
+      <span style="flex:1;font-size:var(--text-sm);line-height:1.6;color:var(--c-text);">${escapeHtml(body)}</span>
     </div>`;
   }).join('');
 }
@@ -225,10 +225,10 @@ export function StockInfoCard(stock) {
   if (hasCore) {
     html += `<div style="margin-top:var(--s-3);padding-top:var(--s-3);border-top:1px solid var(--c-border);">
       <div style="font-size:var(--text-xs);font-weight:600;color:var(--c-text-2);margin-bottom:var(--s-1);">Detail Bisnis</div>
-      <p style="font-size:var(--text-sm);line-height:1.5;color:var(--c-text-2);">${businessText}</p>
+      <p style="font-size:var(--text-sm);line-height:1.5;color:var(--c-text-2);">${escapeHtml(businessText)}</p>
     </div>`;
     const query = encodeURIComponent(`Apa itu saham ${stock.ticker} (${stock.companyName})?`);
-    html += `<a href="https://www.google.com/search?udm=50&q=${query}" target="_blank" rel="noopener" class="btn btn--secondary" style="margin-top:var(--s-3);width:100%;font-size:var(--text-sm);justify-content:center;">${icons['search']} Pelajari ${stock.companyName}</a>`;
+    html += `<a href="https://www.google.com/search?udm=50&q=${escapeHtml(query)}" target="_blank" rel="noopener" class="btn btn--secondary" style="margin-top:var(--s-3);width:100%;font-size:var(--text-sm);justify-content:center;">${icons['search']} Pelajari ${escapeHtml(stock.companyName)}</a>`;
   }
 
   card.innerHTML = html;
@@ -239,7 +239,7 @@ export function StockInfoCard(stock) {
 
 function infoRow(label, value) {
   return `<div style="display:flex;gap:var(--s-2);margin-bottom:var(--s-1);">
-    <span style="width:120px;flex-shrink:0;font-size:var(--text-sm);font-weight:600;color:var(--c-text-2);">${label}</span>
-    <span style="font-size:var(--text-sm);color:var(--c-text);">${value}</span>
+    <span style="width:120px;flex-shrink:0;font-size:var(--text-sm);font-weight:600;color:var(--c-text-2);">${escapeHtml(label)}</span>
+    <span style="font-size:var(--text-sm);color:var(--c-text);">${escapeHtml(value)}</span>
   </div>`;
 }

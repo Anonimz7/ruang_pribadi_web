@@ -1,5 +1,5 @@
 /* ui/chart.js — ApexCharts wrapper (Anti-Slop, theme-aware) */
-import { createEl } from '../utils/dom.js';
+import { createEl, escapeHtml } from '../utils/dom.js';
 import { formatNilaiSingkat } from '../utils/format.js';
 
 let apexPromise = null;
@@ -165,16 +165,16 @@ export function createChartPanel(pageClass) {
     const panel = createEl('div', { class: `${pageClass}__chart-panel`, style: { marginBottom: 'var(--s-6)' } });
     const legendHtml = legend.map(l => `
     <span style="display:inline-flex;align-items:center;gap:4px;font-size:var(--text-xs);color:var(--c-text-3);">
-      <span style="width:8px;height:8px;border-radius:50%;background:${l.color};display:inline-block;"></span>${l.label}
+      <span style="width:8px;height:8px;border-radius:50%;background:${escapeHtml(l.color)};display:inline-block;"></span>${escapeHtml(l.label)}
     </span>
   `).join('');
     panel.innerHTML = `
     <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:var(--s-3);flex-wrap:wrap;margin-bottom:var(--s-3);">
-      <div><div style="font-size:var(--text-md);font-weight:700;">${title}</div>
-      <div style="font-size:var(--text-xs);color:var(--c-text-3);margin-top:2px;">${subtitle}</div></div>
+      <div><div style="font-size:var(--text-md);font-weight:700;">${escapeHtml(title)}</div>
+      <div style="font-size:var(--text-xs);color:var(--c-text-3);margin-top:2px;">${escapeHtml(subtitle)}</div></div>
       <div style="display:flex;gap:var(--s-2);flex-wrap:wrap;">${legendHtml}</div>
     </div>
-    <div class="${pageClass}__chart" style="height:${height}px;width:100%;" data-chart-type="${title}"></div>
+    <div class="${escapeHtml(pageClass)}__chart" style="height:${Number(height) || 0}px;width:100%;" data-chart-type="${escapeHtml(title)}"></div>
   `;
     return panel;
   };

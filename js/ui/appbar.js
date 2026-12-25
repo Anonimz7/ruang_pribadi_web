@@ -5,6 +5,7 @@ import { Auth } from '../core/auth.js';
 import { icons } from './icons.js';
 import { showLogin } from '../pages/login-modal.js';
 import { createThemeToggle } from './theme-toggle.js';
+import { escapeHtml } from '../utils/dom.js';
 
 export function createAppBar() {
   const el = document.createElement('header');
@@ -54,7 +55,7 @@ export function createAppBar() {
     if (store.token) {
       const displayName = store.username || 'User';
       loginBtn.innerHTML = `
-        <span style="font-size:13px;font-weight:500;">${displayName}</span>
+        <span style="font-size:13px;font-weight:500;">${escapeHtml(displayName)}</span>
         <span style="margin-left:4px;">${icons['log-out']}</span>
       `;
       loginBtn.title = 'Logout';

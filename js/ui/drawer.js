@@ -5,6 +5,7 @@ import { fetchMenuConfig, ROUTE_MAP, MENU_SECTIONS, EXTERNAL_URLS, getPortal } f
 import { navigate } from '../core/router.js';
 import { icons } from './icons.js';
 import { showLogin } from '../pages/login-modal.js';
+import { escapeHtml, safeUrlRaw } from '../utils/dom.js';
 
 let menuConfig = null;
 
@@ -150,10 +151,10 @@ function renderUserCard() {
   const avatarText = displayName.substring(0, 1).toUpperCase() || 'G';
 
   userCard.innerHTML = `
-    <div class="drawer__avatar">${avatarText}</div>
+    <div class="drawer__avatar">${escapeHtml(avatarText)}</div>
     <div class="drawer__user-info">
-      <div class="drawer__user-name">${displayName}</div>
-      <div class="drawer__user-tier">${displayTier}</div>
+      <div class="drawer__user-name">${escapeHtml(displayName)}</div>
+      <div class="drawer__user-tier">${escapeHtml(displayTier)}</div>
     </div>
   `;
 
@@ -180,7 +181,7 @@ function renderNav(sections) {
       a.dataset.key = item.key;
 
       if (item.externalUrl) {
-        a.href = item.externalUrl;
+        a.href = safeUrlRaw(item.externalUrl);
         a.target = '_blank';
         a.rel = 'noopener';
         a.dataset.path = item.externalUrl;
@@ -191,7 +192,7 @@ function renderNav(sections) {
 
       a.innerHTML = `
         <span class="drawer__icon">${item.icon}</span>
-        <span class="drawer__label">${item.label}</span>
+        <span class="drawer__label">${escapeHtml(item.label)}</span>
       `;
       a.addEventListener('click', () => {
         if (!item.externalUrl) navigate(item.path);

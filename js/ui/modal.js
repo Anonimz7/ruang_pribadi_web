@@ -3,6 +3,9 @@ import { $ } from '../utils/dom.js';
 import { icons } from './icons.js';
 
 export function createModal({ title, content, onClose, width = '480px' } = {}) {
+  // Judul selalu teks biasa (caller yang ada tidak memakai HTML sah);
+  // textContent mencegah judul dari data API/store menjadi markup.
+  const safeWidth = /^\d+(?:\.\d+)?(?:px|%|rem|em|vw)$/.test(width) ? width : '480px';
   const root = $('#modal-root');
   if (!root) return;
 
@@ -22,7 +25,7 @@ export function createModal({ title, content, onClose, width = '480px' } = {}) {
     background: var(--c-surface);
     border: 1px solid var(--c-border);
     border-radius: var(--radius-lg);
-    width: 100%; max-width: ${width};
+    width: 100%; max-width: ${safeWidth};
     max-height: 90vh; overflow-y: auto;
     transform: scale(0.95); transition: transform var(--dur-fast);
   `;
@@ -33,7 +36,10 @@ export function createModal({ title, content, onClose, width = '480px' } = {}) {
     display: flex; align-items: center; justify-content: space-between;
     padding: var(--s-4); border-bottom: 1px solid var(--c-border);
   `;
-  header.innerHTML = `<h3 style="font-size:var(--text-md);font-weight:600;">${title || ''}</h3>`;
+  const heading = document.createElement('h3');
+  heading.style.cssText = 'font-size:var(--text-md);font-weight:600;';
+  heading.textContent = title || '';
+  header.appendChild(heading);
 
   const closeBtn = document.createElement('button');
   closeBtn.style.cssText = 'padding:var(--s-2);border-radius:var(--radius);color:var(--c-text-3);';
