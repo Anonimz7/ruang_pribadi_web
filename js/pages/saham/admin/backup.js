@@ -354,15 +354,23 @@ export function render() {
     cancelBtn.addEventListener('click', () => modal.close());
     const mulaiBtn = createEl('button', { class: 'btn btn--primary' }, ['Start']);
     mulaiBtn.addEventListener('click', async () => {
+      if (mulaiBtn.disabled) return;
+      mulaiBtn.disabled = true;
       try {
         const res = await Api.post('/admin/backup/run');
         if (!res?.success) throw new Error(res?.message || 'unknown');
-        toast('Backup started!', { type: 'success' });
-        modal.close();
-        loadStatus();
-        initWebSocket();
       } catch (e) {
+        mulaiBtn.disabled = false;
         toast('Failed to start backup: ' + (e.message || e), { type: 'error' });
+        return;
+      }
+      // Backup sudah jalan di backend; kegagalan memantau progres di bawah
+      // tidak boleh dilaporkan sebagai kegagalan backup (risiko backup ganda).
+      toast('Backup started!', { type: 'success' });
+      modal.close();
+      loadStatus();
+      if (!ensureBackupSocket()) {
+        toast('Backup started, but live progress monitoring is unavailable. Refresh to check status.', { type: 'warn' });
       }
     });
     footer.append(cancelBtn, mulaiBtn);
@@ -412,34 +420,48 @@ export function render() {
   }
 
   // ═══ WEBSOCKET ══════════════════════════════════════════
-  
+  // Satu koneksi progres untuk halaman ini; dipanggil saat init dan
+  // dipastikan lagi setelah Start Backup bila koneksi awal putus/gagal.
+  function ensureBackupSocket() {
+    if (state.ws && (state.ws.readyState === WebSocket.CONNECTING || state.ws.readyState === WebSocket.OPEN)) {
+      return true;
+    }
+    try {
+      state.ws = connectWebSocket('/ws/backup-progress', {
+        tag: 'AdminBackup',
+        onMessage: (data) => {
+          if (data.type !== 'backup-status') return;
+          state.phase = data.phase || 'idle';
+          state.percent = data.percent || 0;
+          state.statusMessage = data.message || '';
+          renderBackupButton();
+          renderProgress();
+
+          if (state.phase === 'done' || state.phase === 'failed') {
+            loadHistory();
+            loadGdrive();
+            toast(state.phase === 'done' ? 'Backup complete!' : `Backup failed: ${data.error || 'Unknown error'}`, {
+              type: state.phase === 'done' ? 'success' : 'error',
+            });
+          }
+        },
+      });
+    } catch (e) {
+      console.error('[AdminBackup] Failed to connect progress WebSocket:', e);
+      state.ws = null;
+    }
+    return !!state.ws;
+  }
 
   // Cleanup
   container._cleanup = () => {
     if (state.ws) state.ws.close();
+    state.ws = null;
   };
 
   // Init
   loadAll();
-  state.ws = connectWebSocket('/ws/backup-progress', {
-    tag: 'AdminBackup',
-    onMessage: (data) => {
-      if (data.type !== 'backup-status') return;
-      state.phase = data.phase || 'idle';
-      state.percent = data.percent || 0;
-      state.statusMessage = data.message || '';
-      renderBackupButton();
-      renderProgress();
-
-      if (state.phase === 'done' || state.phase === 'failed') {
-        loadHistory();
-        loadGdrive();
-        toast(state.phase === 'done' ? 'Backup complete!' : `Backup failed: ${data.error || 'Unknown error'}`, {
-          type: state.phase === 'done' ? 'success' : 'error',
-        });
-      }
-    },
-  });
+  ensureBackupSocket();
 
   return container;
 }
