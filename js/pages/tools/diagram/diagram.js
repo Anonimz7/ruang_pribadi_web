@@ -1,5 +1,5 @@
 /* pages/diagram.js — Code Diagram (PlantUML Local Renderer) */
-import { createEl } from '../../../utils/dom.js';
+import { createEl, escapeHtml } from '../../../utils/dom.js';
 import { toast } from '../../../ui/toast.js';
 
 // ═══════════════════════════════════════════════════════
@@ -46,12 +46,47 @@ function downloadSvg(svgContent, filename = 'diagram.svg') {
   URL.revokeObjectURL(url);
 }
 
-function escapeHtml(str) {
-  return str
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+// SVG hasil renderer adalah data tak tepercaya (sumber PlantUML bisa ditempel
+// dari pihak lain), jadi parse di dokumen inert lalu buang elemen/atribut
+// aktif sebelum disisipkan ke DOM atau diunduh (audit T-07). Pendekatan ini
+// dipakai karena tidak ada DOMPurify di bundle; jangan sisipkan SVG mentah.
+const SVG_BLOCKED_ELEMENTS = new Set([
+  'script', 'foreignobject', 'iframe', 'object', 'embed', 'link', 'meta',
+  'base', 'form', 'style', 'animate', 'animatetransform', 'animatemotion',
+  'set', 'mpath', 'handler', 'listener', 'audio', 'video', 'image'
+]);
+function sanitizeSvg(svgString) {
+  const doc = new DOMParser().parseFromString(String(svgString || ''), 'image/svg+xml');
+  const root = doc.documentElement;
+  if (!root || root.localName !== 'svg' || doc.querySelector('parsererror')) return null;
+  const walk = (el) => {
+    [...el.children].forEach(child => {
+      if (child.namespaceURI !== 'http://www.w3.org/2000/svg' ||
+          SVG_BLOCKED_ELEMENTS.has(child.localName.toLowerCase())) {
+        child.remove();
+        return;
+      }
+      [...child.attributes].forEach(attr => {
+        const name = attr.name.toLowerCase();
+        const value = attr.value.trim();
+        if (name.startsWith('on')) { child.removeAttribute(attr.name); return; }
+        if (name === 'href' || name.endsWith(':href')) {
+          // Hanya tautan fragment dan http(s) yang boleh; javascript:/data: dibuang.
+          if (!/^(#|https?:\/\/)/i.test(value)) child.removeAttribute(attr.name);
+          return;
+        }
+        if (name === 'style' && /(url\s*\(|expression\s*\(|javascript:|-moz-binding)/i.test(value)) {
+          child.removeAttribute(attr.name);
+        }
+      });
+      walk(child);
+    });
+  };
+  [...root.attributes].forEach(attr => {
+    if (attr.name.toLowerCase().startsWith('on')) root.removeAttribute(attr.name);
+  });
+  walk(root);
+  return { element: root, text: new XMLSerializer().serializeToString(root) };
 }
 
 // ═══════════════════════════════════════════════════════
@@ -185,6 +220,9 @@ export function render() {
       border: '0',
     }
   });
+  // Renderer hanya boleh menjalankan script-nya sendiri di origin buram;
+  // komunikasi dua arah lewat postMessage dengan cek event.source (T-07).
+  iframe.setAttribute('sandbox', 'allow-scripts');
   iframe.setAttribute('tabindex', '-1');
   iframe.setAttribute('aria-hidden', 'true');
   container.appendChild(iframe);
@@ -225,8 +263,15 @@ export function render() {
     }
 
     if (data.ok === true && data.svg) {
+      const clean = sanitizeSvg(data.svg);
+      if (!clean) {
+        isLoading = false;
+        if (renderResolver) { const resolve = renderResolver; renderResolver = null; resolve(null); }
+        showError('SVG hasil render tidak valid');
+        return;
+      }
       isLoading = false;
-      currentSvg = data.svg;
+      currentSvg = clean.text;
 
       // Resolve pending promise if any
       if (renderResolver) {
@@ -235,7 +280,7 @@ export function render() {
         resolve(data.svg);
       }
 
-      showResult(data.svg);
+      showResult(clean);
       toast('Diagram rendered successfully!', 'success');
     } else if (data.ok === false) {
       isLoading = false;
@@ -286,11 +331,12 @@ export function render() {
     previewWrap.appendChild(loadingEl);
     previewWrap.style.cursor = 'wait';
 
-    // Send to iframe
-    if (iframeLoaded && iframe.contentWindow && typeof iframe.contentWindow.renderPlantUML === 'function') {
+    // Send to iframe via postMessage; iframe tersandbox ber-origin buram,
+    // jadi targetOrigin '*' dan penerima memvalidasi event.source.
+    if (iframeLoaded && iframe.contentWindow) {
       const lines = source.split(/\r\n|\r|\n/);
       try {
-        iframe.contentWindow.renderPlantUML(JSON.stringify(lines));
+        iframe.contentWindow.postMessage(JSON.stringify({ type: 'render', lines }), '*');
       } catch (e) {
         isLoading = false;
         showError(String(e));
@@ -305,19 +351,12 @@ export function render() {
     }
   }
 
-  function showResult(svgString) {
+  function showResult(clean) {
     previewWrap.innerHTML = '';
     previewWrap.style.cursor = 'default';
 
-    // Parse SVG to enable zoom and styling
-    let svgEl = null;
-    try {
-      const wrapper = document.createElement('div');
-      wrapper.innerHTML = svgString.trim();
-      svgEl = wrapper.querySelector('svg');
-    } catch (e) {
-      // Fallback
-    }
+    // clean.element berasal dari dokumen inert yang sudah disanitasi.
+    const svgEl = clean && clean.element ? document.importNode(clean.element, true) : null;
 
     if (svgEl) {
       // Make SVG responsive
@@ -339,8 +378,7 @@ export function render() {
         toast('SVG saved successfully!', 'success');
       };
     } else {
-      // Fallback: raw HTML
-      previewWrap.innerHTML = svgString;
+      showError('SVG hasil render tidak valid');
     }
   }
 
