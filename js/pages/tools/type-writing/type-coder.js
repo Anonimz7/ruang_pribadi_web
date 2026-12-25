@@ -9,6 +9,9 @@ import { createEl } from '../../../utils/dom.js';
 // applySelectedHljsTheme. Promise-nya dipakai bersama antar-render supaya
 // script tidak dimuat berulang; kegagalan muat tidak menggagalkan render,
 // initMode tetap jalan dan bootstrap melaporkan hljs yang belum tersedia.
+// Kegagalan sengaja tidak di-cache: depsPromise dikosongkan dan script yang
+// gagal dibuang, supaya render berikutnya mencoba memuat lagi alih-alih
+// dropdown bahasa/tema kosong permanen sampai reload penuh (review Feni).
 let depsPromise = null;
 function ensureDeps() {
   if (depsPromise) return depsPromise;
@@ -30,7 +33,7 @@ function ensureDeps() {
     const script = document.createElement('script');
     script.src = 'https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.1/highlight.min.js';
     script.onload = () => resolve(true);
-    script.onerror = () => resolve(false);
+    script.onerror = () => { depsPromise = null; script.remove(); resolve(false); };
     document.head.appendChild(script);
   });
   return depsPromise;
