@@ -26,10 +26,12 @@ function hash(s){
    data, karena itu menjalankan kode arbitrer di origin aplikasi yang
    menyimpan JWT (audit frontend 2026-12-25, temuan T-02). Perubahan pada
    batas whitelist ini perlu persetujuan integrator/ORCA. */
-const EXPR_FUNCTIONS = {
+/* Tanpa prototype agar identifier seperti constructor/toString tidak
+   bocor lewat rantai prototype saat lookup whitelist. */
+const EXPR_FUNCTIONS = Object.assign(Object.create(null), {
   abs: Math.abs, ceil: Math.ceil, floor: Math.floor, max: Math.max,
   min: Math.min, pow: Math.pow, round: Math.round, sqrt: Math.sqrt
-};
+});
 function evalExpr(expr, scope){
   try{
     if(typeof expr !== "string" || expr.length > 500) return NaN;
@@ -73,7 +75,8 @@ function evalExpr(expr, scope){
       }
       if(tok.t === "ident"){
         if(takeOp("(")){
-          const fn = EXPR_FUNCTIONS[tok.v];
+          const fn = Object.prototype.hasOwnProperty.call(EXPR_FUNCTIONS, tok.v)
+            ? EXPR_FUNCTIONS[tok.v] : null;
           if(!fn) throw new Error("fungsi tidak diizinkan: " + tok.v);
           const args = [];
           if(!takeOp(")")){
@@ -145,14 +148,23 @@ function evalExpr(expr, scope){
       }
       return v;
     }
+    /* Sisi kanan &&/|| selalu diparse agar tokennya habis; short-circuit
+       JS tidak boleh melewatkan parse, kalau tidak sisa token membuat
+       hasil sah (mis. false) terbaca NaN. */
     function parseAnd(depth){
       let v = parseEquality(depth);
-      while(takeOp("&&")) v = Boolean(v) && Boolean(parseEquality(depth));
+      while(takeOp("&&")){
+        const rhs = parseEquality(depth);
+        v = Boolean(v) && Boolean(rhs);
+      }
       return v;
     }
     function parseOr(depth){
       let v = parseAnd(depth);
-      while(takeOp("||")) v = Boolean(v) || Boolean(parseAnd(depth));
+      while(takeOp("||")){
+        const rhs = parseAnd(depth);
+        v = Boolean(v) || Boolean(rhs);
+      }
       return v;
     }
     function parseConditional(depth){
