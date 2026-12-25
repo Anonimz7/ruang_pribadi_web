@@ -20,10 +20,152 @@ function hash(s){
   for(let i=0;i<s.length;i++){ h ^= s.charCodeAt(i); h = Math.imul(h,16777619); }
   return (h>>>0).toString(16).padStart(8,"0");
 }
+/* PENTING: ekspresi dataset (vars.kind="expr" dan constraints) adalah data
+   tak tepercaya dari bank API/file impor/manual, jadi hanya boleh dihitung
+   parser whitelist di bawah — jangan pernah kembali ke Function/eval atas
+   data, karena itu menjalankan kode arbitrer di origin aplikasi yang
+   menyimpan JWT (audit frontend 2026-12-25, temuan T-02). Perubahan pada
+   batas whitelist ini perlu persetujuan integrator/ORCA. */
+const EXPR_FUNCTIONS = {
+  abs: Math.abs, ceil: Math.ceil, floor: Math.floor, max: Math.max,
+  min: Math.min, pow: Math.pow, round: Math.round, sqrt: Math.sqrt
+};
 function evalExpr(expr, scope){
   try{
-    const keys = Object.keys(scope);
-    return Function(...keys, "return (" + expr + ");")(...keys.map(k => scope[k]));
+    if(typeof expr !== "string" || expr.length > 500) return NaN;
+    const tokens = [];
+    let i = 0;
+    while(i < expr.length){
+      const ch = expr[i];
+      if(/\s/.test(ch)){ i++; continue; }
+      const rest = expr.slice(i);
+      const num = /^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/.exec(rest);
+      if(num){ tokens.push({ t: "num", v: Number(num[0]) }); i += num[0].length; continue; }
+      const ident = /^[A-Za-z_$][A-Za-z0-9_$]*/.exec(rest);
+      if(ident){ tokens.push({ t: "ident", v: ident[0] }); i += ident[0].length; continue; }
+      const op = /^(?:===|!==|==|!=|<=|>=|&&|\|\||\*\*|[-+*/%<>()!,?:])/.exec(rest);
+      if(op){ tokens.push({ t: "op", v: op[0] }); i += op[0].length; continue; }
+      throw new Error("token tidak dikenal");
+    }
+    if(!tokens.length || tokens.length > 200) return NaN;
+    let pos = 0;
+    const peek = () => tokens[pos];
+    const takeOp = (...ops) => {
+      const tok = peek();
+      if(tok && tok.t === "op" && ops.includes(tok.v)){ pos++; return tok.v; }
+      return null;
+    };
+    const expectOp = op => { if(!takeOp(op)) throw new Error("diharapkan " + op); };
+    const asNumber = v => {
+      if(typeof v === "boolean") return v ? 1 : 0;
+      if(typeof v !== "number" || Number.isNaN(v)) throw new Error("bukan angka");
+      return v;
+    };
+    function parsePrimary(depth){
+      if(depth > 50) throw new Error("ekspresi terlalu dalam");
+      const tok = tokens[pos++];
+      if(!tok) throw new Error("ekspresi terpotong");
+      if(tok.t === "num") return tok.v;
+      if(tok.t === "op" && tok.v === "("){
+        const v = parseConditional(depth + 1);
+        expectOp(")");
+        return v;
+      }
+      if(tok.t === "ident"){
+        if(takeOp("(")){
+          const fn = EXPR_FUNCTIONS[tok.v];
+          if(!fn) throw new Error("fungsi tidak diizinkan: " + tok.v);
+          const args = [];
+          if(!takeOp(")")){
+            do { args.push(asNumber(parseConditional(depth + 1))); } while(takeOp(","));
+            expectOp(")");
+          }
+          if(args.length > 8) throw new Error("argumen terlalu banyak");
+          return fn(...args);
+        }
+        if(tok.v === "true") return true;
+        if(tok.v === "false") return false;
+        if(scope && Object.prototype.hasOwnProperty.call(scope, tok.v)){
+          const v = scope[tok.v];
+          if(typeof v === "number" || typeof v === "boolean") return v;
+          throw new Error("variabel bukan angka: " + tok.v);
+        }
+        if(tok.v === "pi") return Math.PI;
+        if(tok.v === "e") return Math.E;
+        throw new Error("variabel tidak dikenal: " + tok.v);
+      }
+      throw new Error("token tak terduga");
+    }
+    function parseUnary(depth){
+      if(takeOp("-")) return -asNumber(parseUnary(depth + 1));
+      if(takeOp("+")) return asNumber(parseUnary(depth + 1));
+      if(takeOp("!")) return !parseUnary(depth + 1);
+      return parsePrimary(depth);
+    }
+    function parsePower(depth){
+      const base = parseUnary(depth);
+      if(takeOp("**")) return Math.pow(asNumber(base), asNumber(parsePower(depth + 1)));
+      return base;
+    }
+    function parseMultiplicative(depth){
+      let v = parsePower(depth);
+      let op;
+      while((op = takeOp("*", "/", "%"))){
+        const rhs = asNumber(parsePower(depth));
+        v = op === "*" ? asNumber(v) * rhs : op === "/" ? asNumber(v) / rhs : asNumber(v) % rhs;
+      }
+      return v;
+    }
+    function parseAdditive(depth){
+      let v = parseMultiplicative(depth);
+      let op;
+      while((op = takeOp("+", "-"))){
+        const rhs = asNumber(parseMultiplicative(depth));
+        v = op === "+" ? asNumber(v) + rhs : asNumber(v) - rhs;
+      }
+      return v;
+    }
+    function parseComparison(depth){
+      let v = parseAdditive(depth);
+      let op;
+      while((op = takeOp("<", "<=", ">", ">="))){
+        const rhs = parseAdditive(depth);
+        v = op === "<" ? v < rhs : op === "<=" ? v <= rhs : op === ">" ? v > rhs : v >= rhs;
+      }
+      return v;
+    }
+    function parseEquality(depth){
+      let v = parseComparison(depth);
+      let op;
+      while((op = takeOp("==", "!=", "===", "!=="))){
+        const rhs = parseComparison(depth);
+        const eq = (typeof v === "boolean" || typeof rhs === "boolean")
+          ? Boolean(v) === Boolean(rhs) : v === rhs;
+        v = (op === "==" || op === "===") ? eq : !eq;
+      }
+      return v;
+    }
+    function parseAnd(depth){
+      let v = parseEquality(depth);
+      while(takeOp("&&")) v = Boolean(v) && Boolean(parseEquality(depth));
+      return v;
+    }
+    function parseOr(depth){
+      let v = parseAnd(depth);
+      while(takeOp("||")) v = Boolean(v) || Boolean(parseAnd(depth));
+      return v;
+    }
+    function parseConditional(depth){
+      const cond = parseOr(depth);
+      if(!takeOp("?")) return cond;
+      const whenTrue = parseConditional(depth + 1);
+      expectOp(":");
+      const whenFalse = parseConditional(depth + 1);
+      return cond ? whenTrue : whenFalse;
+    }
+    const result = parseConditional(0);
+    if(pos !== tokens.length) throw new Error("sisa token");
+    return result;
   }catch(e){ return NaN; }
 }
 /* ---------- Kode simbol ----------
