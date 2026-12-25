@@ -14,7 +14,8 @@
     Berjalan di dalam <iframe> tersembunyi.
     - viz-global.js  : engine Graphviz/Viz.js (wajib untuk layout Dot).
     - plantuml.js    : engine PlantUML (ES module), export render & renderToString.
-    Dipanggil dari parent via window.renderPlantUML(linesJson).
+    Dipanggil dari parent via postMessage {type:'render', lines:[...]}
+    (iframe tersandbox allow-scripts, origin buram).
     Hasil dikirim balik lewat window.parent.postMessage(..., '*').
   -->
   <script src="viz-global.js"></script>
@@ -45,6 +46,15 @@
         }
       );
     };
+
+    window.addEventListener('message', function (event) {
+      if (event.source !== window.parent) return;
+      let data;
+      try { data = JSON.parse(event.data); } catch (e) { return; }
+      if (data && data.type === 'render' && Array.isArray(data.lines)) {
+        window.renderPlantUML(data.lines);
+      }
+    });
   </script>
 </body>
 </html>
