@@ -1,5 +1,5 @@
 /* pages/video-history.js — Download History (Anti-Slop, Dart-parity) */
-import { $, on, createEl } from '../../../utils/dom.js';
+import { $, on, createEl, escapeHtml } from '../../../utils/dom.js';
 import { icons } from '../../../ui/icons.js';
 import Api from '../../../core/api.js';
 import { toast } from '../../../ui/toast.js';
@@ -208,21 +208,21 @@ function renderList() {
           ${icons.play}
         </div>
         <div style="flex:1;min-width:0;">
-          <div style="font-weight:600;font-size:var(--text-sm);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-bottom:var(--s-1);">${record.fileName || 'Video'}</div>
+          <div style="font-weight:600;font-size:var(--text-sm);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-bottom:var(--s-1);">${escapeHtml(record.fileName || 'Video')}</div>
           <div style="display:flex;align-items:center;gap:var(--s-2);flex-wrap:wrap;">
-            ${ext ? `<span class="badge badge--primary">${ext}</span>` : ''}
-            <span style="font-size:var(--text-xs);color:var(--c-text-3);">${size}</span>
-            <span style="font-size:var(--text-xs);color:var(--c-text-3);">${date}</span>
+            ${ext ? `<span class="badge badge--primary">${escapeHtml(ext)}</span>` : ''}
+            <span style="font-size:var(--text-xs);color:var(--c-text-3);">${escapeHtml(size)}</span>
+            <span style="font-size:var(--text-xs);color:var(--c-text-3);">${escapeHtml(date)}</span>
           </div>
         </div>
         <div style="display:flex;gap:var(--s-1);flex-shrink:0;">
-          <button class="btn btn--ghost btn--sm" style="padding:var(--s-2);width:36px;height:36px;min-width:36px;min-height:36px;color:var(--c-success);" aria-label="Putar video" data-play="${record.fileName || ''}">
+          <button class="btn btn--ghost btn--sm" style="padding:var(--s-2);width:36px;height:36px;min-width:36px;min-height:36px;color:var(--c-success);" aria-label="Putar video" data-play="${escapeHtml(record.fileName || '')}">
             ${icons.play}
           </button>
-          <button class="btn btn--ghost btn--sm" style="padding:var(--s-2);width:36px;height:36px;min-width:36px;min-height:36px;color:var(--c-primary);" aria-label="Download video" data-download="${record.fileName || ''}">
+          <button class="btn btn--ghost btn--sm" style="padding:var(--s-2);width:36px;height:36px;min-width:36px;min-height:36px;color:var(--c-primary);" aria-label="Download video" data-download="${escapeHtml(record.fileName || '')}">
             ${icons.download}
           </button>
-          <button class="btn btn--ghost btn--sm" style="padding:var(--s-2);width:36px;height:36px;min-width:36px;min-height:36px;color:var(--c-danger);" aria-label="Delete video" data-delete="${record.fileName || ''}">
+          <button class="btn btn--ghost btn--sm" style="padding:var(--s-2);width:36px;height:36px;min-width:36px;min-height:36px;color:var(--c-danger);" aria-label="Delete video" data-delete="${escapeHtml(record.fileName || '')}">
             ${icons.trash}
           </button>
         </div>
