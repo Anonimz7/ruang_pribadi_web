@@ -6,7 +6,7 @@
  *   3. DETAIL → 3-mode Vinculum reader (bahasa_detail_screen.dart)
  *   4. FORM   → create/edit dengan validasi & panduan (bahasa_form_screen.dart)
  */
-import { createEl } from '../../../utils/dom.js';
+import { createEl, escapeHtml } from '../../../utils/dom.js';
 import { icons } from '../../../ui/icons.js';
 import Api, { ApiError } from '../../../core/api.js';
 import { toast } from '../../../ui/toast.js';
@@ -87,15 +87,6 @@ function parseLangSource(raw) {
 }
 
 function isAdmin() { return Auth.isAdmin(); }
-
-function escapeHtml(str) {
-  if (!str) return '';
-  return str
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
 
 // Canvas text measurement (mirrors Flutter TextPainter)
 function measureTextWidth(text, font) {
@@ -430,12 +421,12 @@ export function render() {
     const grid = createEl('div', { class: 'bahasa-pairs' });
     pageState.pairs.forEach(p => {
       const lang = p.string_lang || '?';
-      const count = p.jumlah || 0;
+      const count = Number(p.jumlah) || 0;
       const card = createEl('div', { class: 'bahasa-pair', 'data-lang': lang });
       card.innerHTML = `
         <div class="bahasa-pair__avatar">${svg.translate}</div>
         <div class="bahasa-pair__info">
-          <div class="bahasa-pair__lang">${langLabel(lang)}</div>
+          <div class="bahasa-pair__lang">${escapeHtml(langLabel(lang))}</div>
           <div class="bahasa-pair__count">${count} dokumen tersimpan</div>
         </div>
         <div class="bahasa-pair__chevron">${icons['chevron-right']}</div>
@@ -461,7 +452,7 @@ export function render() {
 
     const header = createEl('div', { class: 'bahasa-page__header' });
     header.innerHTML = `
-      <h1 class="bahasa-page__title">${langLabel(pageState.selectedLang)}</h1>
+      <h1 class="bahasa-page__title">${escapeHtml(langLabel(pageState.selectedLang))}</h1>
       <p class="bahasa-page__subtitle">Daftar dokumen kamus</p>
     `;
     frag.appendChild(header);
@@ -494,7 +485,7 @@ export function render() {
 
     const list = createEl('div', { class: 'bahasa-docs' });
     pageState.docs.forEach(d => {
-      const count = d.jumlah_entri || 0;
+      const count = Number(d.jumlah_entri) || 0;
       const tgl = d.updated_at || d.created_at || '';
       const item = createEl('div', { class: 'bahasa-doc', 'data-id': d.id });
       item.innerHTML = `
@@ -505,8 +496,8 @@ export function render() {
         </div>
         ${isAdmin() ? `
           <div class="bahasa-doc__actions">
-            <button class="btn btn--ghost btn--sm" data-action="edit" data-id="${d.id}" aria-label="Ubah">${icons.edit}</button>
-            <button class="btn btn--ghost btn--sm" data-action="delete" data-id="${d.id}" aria-label="Hapus" style="color:var(--c-danger);">${icons.trash}</button>
+            <button class="btn btn--ghost btn--sm" data-action="edit" data-id="${escapeHtml(d.id)}" aria-label="Ubah">${icons.edit}</button>
+            <button class="btn btn--ghost btn--sm" data-action="delete" data-id="${escapeHtml(d.id)}" aria-label="Hapus" style="color:var(--c-danger);">${icons.trash}</button>
           </div>
         ` : `<div class="bahasa-doc__actions" style="color:var(--c-text-3);">${icons['chevron-right']}</div>`}
       `;
@@ -693,7 +684,7 @@ export function render() {
     if (!isNewLang && knownLangs.length > 0) {
       langSelect = createEl('select', { class: 'field__select', name: 'string_lang', required: true });
       langSelect.innerHTML = `<option value="">Pilih pasangan bahasa</option>` +
-        knownLangs.map(l => `<option value="${l}" ${l === initialLang ? 'selected' : ''}>${langLabel(l)}</option>`).join('') +
+        knownLangs.map(l => `<option value="${escapeHtml(l)}" ${l === initialLang ? 'selected' : ''}>${escapeHtml(langLabel(l))}</option>`).join('') +
         `<option value="__baru__">➕ Ketik bahasa baru...</option>`;
       langWrap.appendChild(langSelect);
     } else {
