@@ -1,5 +1,5 @@
 /* pages/video.js — Video Downloader (Anti-Slop, Dart-parity) v2 */
-import { $, on, createEl } from '../../../utils/dom.js';
+import { $, on, createEl, escapeHtml, safeUrlRaw } from '../../../utils/dom.js';
 import { icons } from '../../../ui/icons.js';
 import Api from '../../../core/api.js';
 import { toast } from '../../../ui/toast.js';
@@ -225,7 +225,7 @@ function openProgressWebSocket(wsUrl) {
         state.progress = msg.progress || 0;
         state.downloadSpeed = msg.speed || null;
         state.downloadEta = msg.eta || null;
-        state.downloadStatus = `Downloading... ${state.progress.toFixed(1)}%`;
+        state.downloadStatus = `Downloading... ${(Number(state.progress) || 0).toFixed(1)}%`;
         savePersistedProgress(state.progress, 'downloading');
         renderProgress();
       } else if (msg.status === 'completed') {
@@ -481,7 +481,7 @@ function renderError() {
     rootEl.appendChild(el);
   }
   el.style.cssText = 'display:flex;align-items:flex-start;gap:var(--s-3);padding:var(--s-3);background:var(--c-danger-bg);border:1px solid var(--c-danger);border-radius:var(--radius);margin-top:var(--s-4);animation:fadeIn var(--dur-fast) var(--ease);';
-  el.innerHTML = `<span style="color:var(--c-danger);flex-shrink:0;margin-top:1px;">${icons['alert-circle']}</span><span style="color:var(--c-danger);font-size:var(--text-sm);line-height:1.5;">${state.error}</span>`;
+  el.innerHTML = `<span style="color:var(--c-danger);flex-shrink:0;margin-top:1px;">${icons['alert-circle']}</span><span style="color:var(--c-danger);font-size:var(--text-sm);line-height:1.5;">${escapeHtml(state.error)}</span>`;
 }
 
 /* ─── Render: Active downloads ─── */
@@ -497,7 +497,7 @@ function renderActiveDownloads() {
     rootEl.appendChild(el);
   }
   const itemsHtml = state.activeDownloads.map(dl => {
-    const fn = dl.filename || '...', pct = (dl.progress || 0).toFixed(1);
+    const fn = dl.filename || '...', pct = Math.min(100, Math.max(0, Number(dl.progress) || 0)).toFixed(1);
     const speed = dl.speed || '', eta = dl.eta || '', status = dl.status || 'downloading';
     const isInterrupted = status === 'interrupted';
     const iconColor = isInterrupted ? 'var(--c-warn)' : 'var(--c-primary)';
@@ -506,12 +506,12 @@ function renderActiveDownloads() {
       <div style="margin-top:var(--s-3);padding-top:var(--s-3);border-top:1px solid var(--c-border);">
         <div style="display:flex;align-items:center;gap:var(--s-2);margin-bottom:var(--s-2);">
           <span style="color:${iconColor};flex-shrink:0;">${iconSvg}</span>
-          <span style="font-size:var(--text-sm);font-weight:500;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${fn}</span>
+          <span style="font-size:var(--text-sm);font-weight:500;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(fn)}</span>
           <span style="font-size:var(--text-sm);font-weight:600;">${pct}%</span>
-          <button class="btn btn--ghost btn--sm video-page__cancel-btn" style="padding:var(--s-1);width:28px;height:28px;min-width:28px;min-height:28px;color:var(--c-danger);" aria-label="Cancel download" data-cancel="${fn}">${icons['x']}</button>
+          <button class="btn btn--ghost btn--sm video-page__cancel-btn" style="padding:var(--s-1);width:28px;height:28px;min-width:28px;min-height:28px;color:var(--c-danger);" aria-label="Cancel download" data-cancel="${escapeHtml(fn)}">${icons['x']}</button>
         </div>
         <div class="progress"><div class="progress__bar" style="width:${pct}%;"></div></div>
-        ${(speed || eta) ? `<div style="display:flex;justify-content:space-between;margin-top:var(--s-1);font-size:var(--text-xs);color:var(--c-text-3);"><span>${speed}</span><span>Sisa ${eta}</span></div>` : ''}
+        ${(speed || eta) ? `<div style="display:flex;justify-content:space-between;margin-top:var(--s-1);font-size:var(--text-xs);color:var(--c-text-3);"><span>${escapeHtml(speed)}</span><span>Sisa ${escapeHtml(eta)}</span></div>` : ''}
       </div>`;
   }).join('');
 
@@ -563,7 +563,7 @@ function renderVideoInfo() {
 
   const thumbWrap = createEl('div', { style: { position: 'relative', width: '100%', height: '200px', background: 'var(--c-surface-2)', borderRadius: 'var(--radius)', overflow: 'hidden', marginBottom: 'var(--s-3)' } });
   if (thumb) {
-    const img = createEl('img', { src: thumb, alt: 'Thumbnail', style: { width: '100%', height: '100%', objectFit: 'cover', display: 'block' }, loading: 'lazy' });
+    const img = createEl('img', { src: safeUrlRaw(thumb), alt: 'Thumbnail', style: { width: '100%', height: '100%', objectFit: 'cover', display: 'block' }, loading: 'lazy' });
     on(img, 'error', () => {
       thumbWrap.innerHTML = `<div style="display:flex;align-items:center;justify-content:center;height:100%;color:var(--c-text-3);"><svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg></div>`;
     });
@@ -580,9 +580,9 @@ function renderVideoInfo() {
 
   const body = createEl('div', { style: { padding: '0 var(--s-1)' } });
   body.innerHTML = `
-    <div style="font-weight:600;font-size:var(--text-md);line-height:1.3;margin-bottom:var(--s-2);word-break:break-word;">${info.title || 'Unknown'}</div>
+    <div style="font-weight:600;font-size:var(--text-md);line-height:1.3;margin-bottom:var(--s-2);word-break:break-word;">${escapeHtml(info.title || 'Unknown')}</div>
     <div style="display:flex;align-items:center;gap:var(--s-2);flex-wrap:wrap;">
-      ${uploader ? `<span style="font-size:var(--text-sm);color:var(--c-text-2);display:flex;align-items:center;gap:var(--s-1);"><span style="color:var(--c-text-3);">${icons.user}</span>${uploader}</span>` : ''}
+      ${uploader ? `<span style="font-size:var(--text-sm);color:var(--c-text-2);display:flex;align-items:center;gap:var(--s-1);"><span style="color:var(--c-text-3);">${icons.user}</span>${escapeHtml(uploader)}</span>` : ''}
       <span class="badge badge--neutral">${formatCount} format</span>
     </div>`;
   el.appendChild(body);
@@ -655,9 +655,9 @@ function renderFormatSelector() {
 function buildCollapsibleGroup(title, count, expanded, key, childrenHtml) {
   const chevron = expanded ? icons['chevron-down'] : icons['chevron-right'];
   return `<div style="margin-bottom:var(--s-3);">
-    <button data-group-key="${key}" class="video-page__group-header" style="display:flex;align-items:center;gap:var(--s-2);width:100%;padding:var(--s-2) var(--s-1);background:none;border:none;color:var(--c-text-2);font-size:var(--text-sm);font-weight:600;cursor:pointer;text-align:left;border-radius:var(--radius);transition:background var(--dur-fast);" onmouseover="this.style.background='var(--c-surface-2)'" onmouseout="this.style.background='none'">
+    <button data-group-key="${escapeHtml(key)}" class="video-page__group-header" style="display:flex;align-items:center;gap:var(--s-2);width:100%;padding:var(--s-2) var(--s-1);background:none;border:none;color:var(--c-text-2);font-size:var(--text-sm);font-weight:600;cursor:pointer;text-align:left;border-radius:var(--radius);transition:background var(--dur-fast);" onmouseover="this.style.background='var(--c-surface-2)'" onmouseout="this.style.background='none'">
       <span style="display:inline-flex;transition:transform var(--dur-fast);transform:rotate(${expanded ? '0deg' : '-90deg'});">${chevron}</span>
-      <span>${title}</span><span class="badge badge--primary" style="margin-left:var(--s-1);">${count}</span>
+      <span>${escapeHtml(title)}</span><span class="badge badge--primary" style="margin-left:var(--s-1);">${Number(count) || 0}</span>
       <span style="margin-left:auto;color:var(--c-text-3);font-size:var(--text-xs);font-weight:400;">${expanded ? 'Sembunyikan' : 'Tampilkan'}</span>
     </button>
     <div style="overflow:hidden;transition:all var(--dur-fast);${expanded ? '' : 'max-height:0;opacity:0;padding:0;'}" aria-hidden="${!expanded}">
@@ -685,15 +685,15 @@ function buildFormatTile(f) {
   const abr = f.abr && f.abr > 0 ? `${Math.round(f.abr)} kbps` : '';
   const fmtJson = encodeURIComponent(JSON.stringify(f));
   return `<label class="video-page__format-tile ${isSelected ? 'video-page__format-tile--selected' : ''}" style="display:flex;align-items:flex-start;gap:var(--s-3);padding:var(--s-2) var(--s-1);cursor:pointer;border-radius:var(--radius);transition:background var(--dur-fast);" onmouseover="this.style.background='${isSelected ? 'var(--c-primary-bg)' : 'var(--c-surface-2)'}'" onmouseout="this.style.background='${isSelected ? 'var(--c-primary-bg)' : 'transparent'}'">
-    <input type="radio" name="format" data-format="${fmtJson}" ${isSelected ? 'checked' : ''} style="margin-top:3px;flex-shrink:0;accent-color:var(--c-primary);">
+    <input type="radio" name="format" data-format="${escapeHtml(fmtJson)}" ${isSelected ? 'checked' : ''} style="margin-top:3px;flex-shrink:0;accent-color:var(--c-primary);">
     <div style="flex:1;min-width:0;">
       <div style="display:flex;align-items:center;gap:var(--s-2);flex-wrap:wrap;margin-bottom:2px;">
-        <span style="font-size:var(--text-sm);font-weight:500;">${formatLabel(f)}</span>
-        ${vLabel ? `<span class="badge" style="background:rgba(37,99,235,0.1);color:var(--c-primary);border:1px solid rgba(37,99,235,0.2);">${vLabel}</span>` : ''}
-        ${aLabel ? `<span class="badge" style="background:rgba(5,150,105,0.1);color:var(--c-accent);border:1px solid rgba(5,150,105,0.2);">${aLabel}</span>` : ''}
+        <span style="font-size:var(--text-sm);font-weight:500;">${escapeHtml(formatLabel(f))}</span>
+        ${vLabel ? `<span class="badge" style="background:rgba(37,99,235,0.1);color:var(--c-primary);border:1px solid rgba(37,99,235,0.2);">${escapeHtml(vLabel)}</span>` : ''}
+        ${aLabel ? `<span class="badge" style="background:rgba(5,150,105,0.1);color:var(--c-accent);border:1px solid rgba(5,150,105,0.2);">${escapeHtml(aLabel)}</span>` : ''}
       </div>
       <div style="display:flex;align-items:center;gap:var(--s-2);flex-wrap:wrap;font-size:var(--text-xs);color:var(--c-text-3);">
-        <span>${size}</span>${note ? `<span>${note}</span>` : ''}${abr ? `<span>${abr}</span>` : ''}
+        <span>${escapeHtml(size)}</span>${note ? `<span>${escapeHtml(note)}</span>` : ''}${abr ? `<span>${escapeHtml(abr)}</span>` : ''}
       </div>
     </div>
   </label>`;
@@ -711,21 +711,22 @@ function renderProgress() {
     refs.progress = el;
     rootEl.appendChild(el);
   }
-  const isComplete = state.progress >= 100;
+  const progress = Math.min(100, Math.max(0, Number(state.progress) || 0));
+  const isComplete = progress >= 100;
   const icon = isComplete ? icons.check : icons.download;
   const iconColor = isComplete ? 'var(--c-accent)' : 'var(--c-primary)';
   el.innerHTML = `
     <div class="card__head" style="margin-bottom:var(--s-3);">
       <div style="display:flex;align-items:center;gap:var(--s-2);font-weight:600;"><span style="color:${iconColor};">${icon}</span>${isComplete ? 'Done!' : 'Downloading...'}</div>
-      <span style="font-weight:600;font-size:var(--text-sm);">${state.progress.toFixed(1)}%</span>
+      <span style="font-weight:600;font-size:var(--text-sm);">${progress.toFixed(1)}%</span>
     </div>
-    <div class="progress" style="margin-bottom:var(--s-3);"><div class="progress__bar ${isComplete ? 'progress--success' : ''}" style="width:${state.progress}%;"></div></div>
+    <div class="progress" style="margin-bottom:var(--s-3);"><div class="progress__bar ${isComplete ? 'progress--success' : ''}" style="width:${progress}%;"></div></div>
     <div style="display:flex;justify-content:space-between;align-items:center;font-size:var(--text-xs);color:var(--c-text-3);">
-      <span>${state.downloadStatus}</span>
+      <span>${escapeHtml(state.downloadStatus)}</span>
       <div style="display:flex;gap:var(--s-2);">
-        ${state.downloadSpeed ? `<span style="font-weight:600;color:var(--c-primary);">${state.downloadSpeed}</span>` : ''}
+        ${state.downloadSpeed ? `<span style="font-weight:600;color:var(--c-primary);">${escapeHtml(state.downloadSpeed)}</span>` : ''}
         ${state.downloadSpeed && state.downloadEta ? '<span>·</span>' : ''}
-        ${state.downloadEta ? `<span>Sisa ${state.downloadEta}</span>` : ''}
+        ${state.downloadEta ? `<span>Sisa ${escapeHtml(state.downloadEta)}</span>` : ''}
       </div>
     </div>`;
 }
