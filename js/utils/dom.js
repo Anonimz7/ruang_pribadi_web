@@ -33,7 +33,20 @@ export function safeUrl(value) {
   return escapeHtml(safeUrlRaw(value));
 }
 
+// Nilai interpolasi di-escape secara default agar data tak tepercaya tidak
+// menjadi markup; markup tepercaya harus lewat unsafeHtml agar eksplisit.
 export function html(strings, ...values) {
+  const tmpl = document.createElement('template');
+  tmpl.innerHTML = strings.reduce(
+    (acc, str, i) => acc + str + (i < values.length ? escapeHtml(values[i]) : ''),
+    '',
+  );
+  return tmpl.content;
+}
+
+// Hanya untuk markup yang sepenuhnya tepercaya (literal dari kode sendiri);
+// jangan pernah untuk data server atau pengguna.
+export function unsafeHtml(strings, ...values) {
   const tmpl = document.createElement('template');
   tmpl.innerHTML = strings.reduce((acc, str, i) => acc + str + (values[i] ?? ''), '');
   return tmpl.content;
