@@ -2,6 +2,40 @@
  * Konversi dari tools/type-writing/coder.html ke module SPA. Dark mode di-scope ke halaman. */
 import { createEl } from '../../../utils/dom.js';
 
+// Dependensi eksternal mode ini dimuat eksplisit di sini, bukan diasumsikan
+// sudah ada sebagai global dari shell: Font Awesome untuk ikon, Highlight.js
+// (versi dan CDN yang sama dengan URL tema HLJS_THEMES di bawah) untuk
+// pewarnaan sintaks, dan link tema #hljs-theme-main yang href-nya diganti
+// applySelectedHljsTheme. Promise-nya dipakai bersama antar-render supaya
+// script tidak dimuat berulang; kegagalan muat tidak menggagalkan render,
+// initMode tetap jalan dan bootstrap melaporkan hljs yang belum tersedia.
+let depsPromise = null;
+function ensureDeps() {
+  if (depsPromise) return depsPromise;
+  if (!document.querySelector('link[href*="font-awesome"]')) {
+    const fa = document.createElement('link');
+    fa.rel = 'stylesheet';
+    fa.href = 'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css';
+    document.head.appendChild(fa);
+  }
+  if (!document.getElementById('hljs-theme-main')) {
+    const theme = document.createElement('link');
+    theme.id = 'hljs-theme-main';
+    theme.rel = 'stylesheet';
+    theme.href = 'https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.1/styles/default.min.css';
+    document.head.appendChild(theme);
+  }
+  depsPromise = new Promise((resolve) => {
+    if (typeof hljs !== 'undefined') { resolve(true); return; }
+    const script = document.createElement('script');
+    script.src = 'https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.1/highlight.min.js';
+    script.onload = () => resolve(true);
+    script.onerror = () => resolve(false);
+    document.head.appendChild(script);
+  });
+  return depsPromise;
+}
+
 const CSS = `
         /* --- CSS dari file coder.html asli, dengan penyesuaian minimal --- */
         twc-root {
@@ -913,13 +947,13 @@ const BODY = `<div id="chat-container">
                 <label for="theme-select">Choose Theme:</label> <select id="theme-select"></select> </div>
         </div>
          <div id="typing-status" class="typing-indicator">Typing code...</div> <textarea id="user-input" placeholder="Paste your code here... (Supports various programming languages)" spellcheck="false"></textarea> <div class="button-group">
-             <button id="cmd-startTypingCode">Start Typing Code</button> <button id="pause-resume-button" id="cmd-togglePauseResumeCode" disabled>Pause Typing</button> <button id="stop-button" id="cmd-stopTypingCode" disabled>Stop Typing</button> </div>
+             <button id="cmd-startTypingCode">Start Typing Code</button> <button id="pause-resume-button" data-cmd="togglePauseResumeCode" disabled>Pause Typing</button> <button id="stop-button" data-cmd="stopTypingCode" disabled>Stop Typing</button> </div>
 
-        <button id="config-toggle-button" id="cmd-toggleConfigPopup">
+        <button id="config-toggle-button" data-cmd="toggleConfigPopup">
             <i class="fas fa-cog"></i> </button> <div id="modal-backdrop"></div>
 
         <div id="config-popup">
-             <button class="close-button" id="cmd-toggleConfigPopup">
+             <button class="close-button" data-cmd="toggleConfigPopup">
                 <i class="fas fa-times"></i> </button> <h3>Settings</h3> <h4>Typing Speed (ms)</h4> <div id="code-element-configs"> </div>
             <p style="font-size: 12px; color: #6c757d; margin-top: 0; margin-bottom: 15px; line-height: 1.4;">Adjust these values to change typing speed per code element type. Base Speed is the delay per character. Pause Multiplier affects the pause after an element.</p> <h4>Website Appearance</h4> <div class="dark-mode-toggle">
                 <button id="cmd-toggleDarkMode"><i class="fas fa-moon"></i> Dark Mode</button> </div>
@@ -1006,7 +1040,7 @@ function initMode(page) {
         const languageSelectElement = page.querySelector('#language-select');
         const themeSelectElement = page.querySelector('#theme-select');
         // Dapatkan elemen link stylesheet Highlight.js utama
-        const hljsThemeLinkElement = page.querySelector('#hljs-theme-main');
+        const hljsThemeLinkElement = document.getElementById('hljs-theme-main');
 
 
         const codeElementConfigsDiv = page.querySelector('#code-element-configs'); // Dapatkan div konfigurasi
@@ -1558,7 +1592,7 @@ function bootstrap() {
              // Terapkan tema HLJS default atau yang tersimpan saat dimuat
              const savedHljsThemeUrl = localStorage.getItem('selectedHljsThemeUrl');
              // Cari link tema HLJS utama
-             let mainThemeLink = page.querySelector('#hljs-theme-main');
+             let mainThemeLink = document.getElementById('hljs-theme-main');
 
 
              if (mainThemeLink) {
@@ -1721,24 +1755,29 @@ function bootstrap() {
   bootstrap();
     const el_startTypingCode = page.querySelector('#cmd-startTypingCode');
     if (el_startTypingCode) el_startTypingCode.addEventListener('click', startTypingCode);
-    const el_togglePauseResumeCode = page.querySelector('#cmd-togglePauseResumeCode');
+    const el_togglePauseResumeCode = page.querySelector('[data-cmd="togglePauseResumeCode"]');
     if (el_togglePauseResumeCode) el_togglePauseResumeCode.addEventListener('click', togglePauseResumeCode);
-    const el_stopTypingCode = page.querySelector('#cmd-stopTypingCode');
+    const el_stopTypingCode = page.querySelector('[data-cmd="stopTypingCode"]');
     if (el_stopTypingCode) el_stopTypingCode.addEventListener('click', stopTypingCode);
-    const el_toggleConfigPopup = page.querySelector('#cmd-toggleConfigPopup');
-    if (el_toggleConfigPopup) el_toggleConfigPopup.addEventListener('click', toggleConfigPopup);
+    // Tombol buka dan tutup popup memakai perintah yang sama, jadi keduanya
+    // diikat lewat data-cmd (id harus unik per dokumen).
+    page.querySelectorAll('[data-cmd="toggleConfigPopup"]').forEach((el) => {
+      el.addEventListener('click', toggleConfigPopup);
+    });
     const el_toggleDarkMode = page.querySelector('#cmd-toggleDarkMode');
     if (el_toggleDarkMode) el_toggleDarkMode.addEventListener('click', toggleDarkMode);
 
 }
 
 export function render() {
-  ensureDeps();
   const page = createEl('div', { class: 'twc-root' });
   const style = document.createElement('style');
   style.textContent = CSS;
   page.appendChild(style);
   page.insertAdjacentHTML('beforeend', BODY);
-  initMode(page);
+  // initMode membaca global hljs dan link tema, jadi tunggu dependensi
+  // selesai dimuat (atau gagal) sebelum inisialisasi; halaman tetap
+  // dikembalikan sinkron ke hub.
+  ensureDeps().then(() => initMode(page));
   return page;
 }
