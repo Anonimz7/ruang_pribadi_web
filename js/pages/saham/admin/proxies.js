@@ -190,7 +190,7 @@ export function render() {
   }
 
   // ═══ TAB: PROXY ═══════════════════════════════════════
-  function buildProxyPane() {
+  function buildProxyPane(webshareCard) {
     const card = createEl('div', { class: 'card admin-proxies__card' });
 
     const textarea = createEl('textarea', {
@@ -221,20 +221,23 @@ export function render() {
     }
 
     saveBtn.addEventListener('click', async () => {
-      const proxies = textarea.value.trim();
-      let webshareKey = card._keyInput.value.trim();
-      if (webshareKey.startsWith('••')) webshareKey = '';
+      if (state.saving) return;
       state.saving = true;
       renderButtons();
       try {
+        const proxies = textarea.value.trim();
+        // Input key tinggal di card Webshare, bukan card Proxy ini; akses
+        // opsional agar Save tetap jalan (dan gagalnya tampil) untuk semua card.
+        let webshareKey = webshareCard?._keyInput?.value?.trim() || '';
+        if (webshareKey.startsWith('••')) webshareKey = '';
         const res = await Api.put('/admin/proxies', {
           proxies,
           webshare_api_key: webshareKey || null,
         });
         state.keyConfigured = !!res?.webshare_key_configured;
-        card._keyInput.value = '';
+        if (webshareCard?._keyInput) webshareCard._keyInput.value = '';
         toast(`${res?.proxy_count ?? 0} proxies saved`, { type: 'success' });
-        card._render();
+        webshareCard?._render?.();
       } catch (e) {
         toast('Failed to save: ' + (e.message || e), { type: 'error' });
       } finally {
@@ -382,7 +385,7 @@ export function render() {
 
   // ═══ BUILD ═════════════════════════════════════════════
   const webshareCard = buildWebsharePane();
-  const proxyCard = buildProxyPane();
+  const proxyCard = buildProxyPane(webshareCard);
   const logPane = buildLogPane();
   paneWeb.appendChild(webshareCard);
   paneProxy.appendChild(proxyCard);
