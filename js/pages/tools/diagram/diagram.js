@@ -53,12 +53,48 @@ function downloadSvg(svgContent, filename = 'diagram.svg') {
 const SVG_BLOCKED_ELEMENTS = new Set([
   'script', 'foreignobject', 'iframe', 'object', 'embed', 'link', 'meta',
   'base', 'form', 'style', 'animate', 'animatetransform', 'animatemotion',
-  'set', 'mpath', 'handler', 'listener', 'audio', 'video', 'image'
+  'set', 'mpath', 'handler', 'listener', 'audio', 'video', 'image',
+  // feImage/cursor memuat resource eksternal lewat href, sama seperti image.
+  'feimage', 'cursor'
 ]);
+// Dekode CSS escape (mis. u\72l( atau \6a avascript:) sebelum pola berbahaya
+// dicari, supaya escape tidak bisa menyembunyikan url()/javascript: dari filter.
+function cssUnescape(value) {
+  return value
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\\([0-9a-fA-F]{1,6})\s?/g, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/\\(.)/g, '$1');
+}
+function svgStyleIsUnsafe(value) {
+  const decoded = cssUnescape(value);
+  return /(url\s*\(|expression\s*\(|javascript:|-moz-binding|behavior\s*:)/i.test(decoded);
+}
 function sanitizeSvg(svgString) {
   const doc = new DOMParser().parseFromString(String(svgString || ''), 'image/svg+xml');
   const root = doc.documentElement;
   if (!root || root.localName !== 'svg' || doc.querySelector('parsererror')) return null;
+  // Filter atribut yang sama untuk root <svg> dan semua keturunannya: root
+  // tidak boleh jadi celah on*/href/style yang lolos dari filter anak.
+  const filterAttributes = (el) => {
+    const tag = el.localName.toLowerCase();
+    [...el.attributes].forEach(attr => {
+      const name = attr.name.toLowerCase();
+      const value = attr.value.trim();
+      if (name.startsWith('on')) { el.removeAttribute(attr.name); return; }
+      if (name === 'href' || name.endsWith(':href')) {
+        // href eksternal hanya untuk tautan <a>; <use> hanya boleh fragment
+        // internal, elemen lain tidak boleh membawa href sama sekali.
+        const allowed = tag === 'a' ? /^(#|https?:\/\/)/i.test(value)
+          : tag === 'use' ? /^#/.test(value)
+          : false;
+        if (!allowed) el.removeAttribute(attr.name);
+        return;
+      }
+      if (name === 'style' && svgStyleIsUnsafe(value)) {
+        el.removeAttribute(attr.name);
+      }
+    });
+  };
   const walk = (el) => {
     [...el.children].forEach(child => {
       if (child.namespaceURI !== 'http://www.w3.org/2000/svg' ||
@@ -66,25 +102,11 @@ function sanitizeSvg(svgString) {
         child.remove();
         return;
       }
-      [...child.attributes].forEach(attr => {
-        const name = attr.name.toLowerCase();
-        const value = attr.value.trim();
-        if (name.startsWith('on')) { child.removeAttribute(attr.name); return; }
-        if (name === 'href' || name.endsWith(':href')) {
-          // Hanya tautan fragment dan http(s) yang boleh; javascript:/data: dibuang.
-          if (!/^(#|https?:\/\/)/i.test(value)) child.removeAttribute(attr.name);
-          return;
-        }
-        if (name === 'style' && /(url\s*\(|expression\s*\(|javascript:|-moz-binding)/i.test(value)) {
-          child.removeAttribute(attr.name);
-        }
-      });
+      filterAttributes(child);
       walk(child);
     });
   };
-  [...root.attributes].forEach(attr => {
-    if (attr.name.toLowerCase().startsWith('on')) root.removeAttribute(attr.name);
-  });
+  filterAttributes(root);
   walk(root);
   return { element: root, text: new XMLSerializer().serializeToString(root) };
 }
@@ -277,7 +299,9 @@ export function render() {
       if (renderResolver) {
         const resolve = renderResolver;
         renderResolver = null;
-        resolve(data.svg);
+        // Konsumen promise hanya menerima SVG yang sudah disanitasi,
+        // bukan string mentah dari renderer.
+        resolve(clean.text);
       }
 
       showResult(clean);
