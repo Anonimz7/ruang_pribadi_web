@@ -1,5 +1,5 @@
 /* pages/admin/backup.js — Backup System (Flutter parity: GDrive + progress + history) */
-import { createEl } from '../../../utils/dom.js';
+import { createEl, escapeHtml } from '../../../utils/dom.js';
 import { icons } from '../../../ui/icons.js';
 import Api from '../../../core/api.js';
 import { connectWebSocket } from '../../../core/ws.js';
@@ -19,6 +19,7 @@ const PHASE_LABEL = {
   zipping: 'Creating ZIP',
   uploading: 'Upload to GDrive',
   done: 'Done',
+  partial: 'Partial',
   failed: 'Failed',
 };
 
@@ -29,6 +30,8 @@ export function render() {
     phase: 'idle',
     percent: 0,
     statusMessage: '',
+    warnings: [],      // [{stage, message}] dari backend saat partial/failed
+    failedStages: [],  // [stage] tahap yang gagal
     history: [],
     ws: null,
   };
@@ -217,11 +220,13 @@ export function render() {
     progressCard.appendChild(createEl('div', { class: 'card__head' }, [], []));
 
     const done = state.phase === 'done';
+    const partial = state.phase === 'partial';
     const failed = state.phase === 'failed';
-    const tone = done ? 'ok' : failed ? 'err' : 'run';
+    const tone = done ? 'ok' : partial ? 'warn' : failed ? 'err' : 'run';
+    const toneColor = done ? 'success' : partial ? 'warn' : failed ? 'danger' : 'primary';
 
     progressCard.querySelector('.card__head').innerHTML =
-      `<div class="card__title" style="color:var(--c-${done ? 'success' : failed ? 'danger' : 'primary'});">${icons[done ? 'check' : failed ? 'alert-circle' : 'refresh']} ${PHASE_LABEL[state.phase] || state.phase}</div>`;
+      `<div class="card__title" style="color:var(--c-${toneColor});">${icons[done ? 'check' : (partial || failed) ? 'alert-circle' : 'refresh']} ${escapeHtml(PHASE_LABEL[state.phase] || state.phase)}</div>`;
 
     const body = createEl('div', { style: { display: 'flex', flexDirection: 'column', gap: 'var(--s-3)' } });
 
@@ -230,7 +235,7 @@ export function render() {
     });
     pctRow.append(
       createEl('span', { style: { color: 'var(--c-text-3)' } }, [state.statusMessage]),
-      createEl('span', { style: { fontWeight: 700, color: `var(--c-${done ? 'success' : failed ? 'danger' : 'primary'})` } }, [`${state.percent}%`]),
+      createEl('span', { style: { fontWeight: 700, color: `var(--c-${toneColor})` } }, [`${state.percent}%`]),
     );
     body.appendChild(pctRow);
 
@@ -239,11 +244,24 @@ export function render() {
       class: 'progress__bar',
       style: {
         width: (state.percent || 0) + '%',
-        background: `var(--c-${done ? 'success' : failed ? 'danger' : 'primary'})`,
+        background: `var(--c-${toneColor})`,
         transition: 'width var(--dur-slow) var(--ease)',
       },
     }));
     body.appendChild(progress);
+
+    // Tahap gagal eksplisit dari backend (partial/failed); teks lewat
+    // createEl = text node, jadi data API tidak masuk innerHTML.
+    const warningLines = state.warnings.length
+      ? state.warnings.map(w => w?.message || w?.stage || String(w))
+      : state.failedStages.map(stage => `Stage failed: ${stage}`);
+    if (warningLines.length) {
+      const list = createEl('ul', {
+        style: { margin: 0, paddingLeft: 'var(--s-4)', color: 'var(--c-warn)', fontSize: 'var(--text-sm)' },
+      });
+      warningLines.forEach(line => list.appendChild(createEl('li', {}, [String(line)])));
+      body.appendChild(list);
+    }
 
     progressCard.appendChild(body);
   }
@@ -384,12 +402,20 @@ export function render() {
     await Promise.all([loadStatus(), loadGdrive(), loadHistory()]);
   }
 
+  // Kontrak status backend (REST + WS sama): phase terminal done/partial/
+  // failed; partial membawa warnings [{stage, message}] + failed_stages.
+  function applyStatus(data) {
+    state.phase = data?.phase || 'idle';
+    state.percent = data?.percent || 0;
+    state.statusMessage = data?.message || '';
+    state.warnings = Array.isArray(data?.warnings) ? data.warnings : [];
+    state.failedStages = Array.isArray(data?.failed_stages) ? data.failed_stages : [];
+  }
+
   async function loadStatus() {
     try {
       const res = await Api.get('/admin/backup/status');
-      state.phase = res?.phase || 'idle';
-      state.percent = res?.percent || 0;
-      state.statusMessage = res?.message || '';
+      applyStatus(res);
     } catch (e) {
       state.phase = 'idle';
     }
@@ -431,18 +457,23 @@ export function render() {
         tag: 'AdminBackup',
         onMessage: (data) => {
           if (data.type !== 'backup-status') return;
-          state.phase = data.phase || 'idle';
-          state.percent = data.percent || 0;
-          state.statusMessage = data.message || '';
+          applyStatus(data);
           renderBackupButton();
           renderProgress();
 
-          if (state.phase === 'done' || state.phase === 'failed') {
+          if (state.phase === 'done' || state.phase === 'partial' || state.phase === 'failed') {
             loadHistory();
             loadGdrive();
-            toast(state.phase === 'done' ? 'Backup complete!' : `Backup failed: ${data.error || 'Unknown error'}`, {
-              type: state.phase === 'done' ? 'success' : 'error',
-            });
+            if (state.phase === 'done') {
+              toast('Backup complete!', { type: 'success' });
+            } else if (state.phase === 'partial') {
+              const stages = state.failedStages.length
+                ? state.failedStages.join(', ')
+                : (data.error || data.message || 'some stages');
+              toast(`Backup partial: ${stages} failed. Local ZIP saved; see warnings.`, { type: 'warn' });
+            } else {
+              toast(`Backup failed: ${data.error || 'Unknown error'}`, { type: 'error' });
+            }
           }
         },
       });
