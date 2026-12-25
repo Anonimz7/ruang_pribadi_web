@@ -4,11 +4,14 @@ import { createEl } from '../../../utils/dom.js';
 
 // Dependensi eksternal mode ini hanya ikon Font Awesome (pola CDN yang sama
 // dengan hub type-writing.js); dimuat sekali dan dipakai bersama antar-render.
+// Link yang gagal dimuat dibuang supaya render berikutnya mencoba lagi,
+// bukan ter-cache sebagai "sudah ada" selama sesi SPA (pola review Feni).
 function ensureDeps() {
   if (!document.querySelector('link[href*="font-awesome"]')) {
     const l = document.createElement('link');
     l.rel = 'stylesheet';
     l.href = 'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css';
+    l.onerror = () => l.remove();
     document.head.appendChild(l);
   }
 }
