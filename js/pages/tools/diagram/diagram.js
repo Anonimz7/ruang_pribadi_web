@@ -59,15 +59,39 @@ const SVG_BLOCKED_ELEMENTS = new Set([
 ]);
 // Dekode CSS escape (mis. u\72l( atau \6a avascript:) sebelum pola berbahaya
 // dicari, supaya escape tidak bisa menyembunyikan url()/javascript: dari filter.
+// CRLF sesudah escape heksadesimal adalah satu whitespace menurut CSS, dan
+// backslash yang diikuti newline adalah escape yang harus ikut terdekode;
+// keduanya tidak boleh jadi celah menyembunyikan pola dari filter.
 function cssUnescape(value) {
   return value
     .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/\\([0-9a-fA-F]{1,6})\s?/g, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
-    .replace(/\\(.)/g, '$1');
+    .replace(/\\([0-9a-fA-F]{1,6})(?:\r\n|[ \t\r\n\f])?/g, (_, hex) => {
+      const code = parseInt(hex, 16);
+      // 0, surrogate, dan di luar rentang Unicode diganti U+FFFD seperti CSS;
+      // String.fromCodePoint melempar RangeError untuk nilai > 0x10FFFF.
+      return code === 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)
+        ? '\ufffd' : String.fromCodePoint(code);
+    })
+    .replace(/\\([\s\S])/g, '$1');
+}
+// Browser membuang tab/newline/kontrol dari URL dan nama fungsi CSS, jadi
+// pola berbahaya dicari pada teks yang sudah dibersihkan dari karakter itu.
+function svgCssDecoded(value) {
+  return cssUnescape(value).replace(/[\u0000-\u0020\u007f]/g, '');
 }
 function svgStyleIsUnsafe(value) {
-  const decoded = cssUnescape(value);
-  return /(url\s*\(|expression\s*\(|javascript:|-moz-binding|behavior\s*:)/i.test(decoded);
+  const decoded = svgCssDecoded(value);
+  // image-set()/image()/cross-fade()/element() memuat resource seperti url().
+  return /((?:-webkit-)?image-set|image|cross-fade|element|url|expression)\s*\(|javascript:|-moz-binding|behavior:/i.test(decoded);
+}
+// Atribut presentasi (fill, stroke, clip-path, mask, filter, marker-*, cursor,
+// dll.) bisa memuat url() eksternal; hanya url(#fragment) internal yang boleh,
+// fungsi pemuat resource lain tidak boleh sama sekali.
+function svgAttrUrlIsUnsafe(value) {
+  const decoded = svgCssDecoded(value);
+  if (/(?:(?:-webkit-)?image-set|image|cross-fade|element)\s*\(/i.test(decoded)) return true;
+  const urls = decoded.match(/url\s*\([^)]*\)?/gi) || [];
+  return urls.some((u) => !/^url\(\s*['"]?#/i.test(u));
 }
 function sanitizeSvg(svgString) {
   const doc = new DOMParser().parseFromString(String(svgString || ''), 'image/svg+xml');
@@ -81,6 +105,8 @@ function sanitizeSvg(svgString) {
       const name = attr.name.toLowerCase();
       const value = attr.value.trim();
       if (name.startsWith('on')) { el.removeAttribute(attr.name); return; }
+      // ping pada <a> mengirim POST ke URL arbitrer saat tautan diklik.
+      if (name === 'ping') { el.removeAttribute(attr.name); return; }
       if (name === 'href' || name.endsWith(':href')) {
         // href eksternal hanya untuk tautan <a>; <use> hanya boleh fragment
         // internal, elemen lain tidak boleh membawa href sama sekali.
@@ -90,9 +116,11 @@ function sanitizeSvg(svgString) {
         if (!allowed) el.removeAttribute(attr.name);
         return;
       }
-      if (name === 'style' && svgStyleIsUnsafe(value)) {
-        el.removeAttribute(attr.name);
+      if (name === 'style') {
+        if (svgStyleIsUnsafe(value)) el.removeAttribute(attr.name);
+        return;
       }
+      if (svgAttrUrlIsUnsafe(value)) el.removeAttribute(attr.name);
     });
   };
   const walk = (el) => {
