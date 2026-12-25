@@ -244,7 +244,7 @@ export function render() {
     `;
 
     const modal = createModal({
-      title: `Edit User: ${escapeHtml(user.username)}`,
+      title: `Edit User: ${user.username}`, // judul modal dirender via textContent (A5 PR1), tanpa escape agar tidak double-escape
       content: form,
       width: '420px',
     });
