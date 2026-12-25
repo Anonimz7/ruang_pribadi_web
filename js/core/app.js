@@ -1,5 +1,5 @@
 /* core/app.js — App bootstrap */
-import { $, on } from '../utils/dom.js';
+import { $, on, escapeHtml } from '../utils/dom.js';
 import { store, subscribe } from './state.js';
 import { initRouter, navigate } from './router.js';
 import { createDrawer } from '../ui/drawer.js';
@@ -104,7 +104,7 @@ export async function initApp() {
       <div style="display:flex;align-items:center;justify-content:center;height:100vh;padding:var(--s-4);text-align:center;">
         <div>
           <h2 style="color:var(--c-danger);margin-bottom:var(--s-3);">Initialization Error</h2>
-          <p style="color:var(--c-text-2);margin-bottom:var(--s-2);">${err.message || err}</p>
+          <p style="color:var(--c-text-2);margin-bottom:var(--s-2);">${escapeHtml(err.message || err)}</p>
           <button onclick="window.location.reload()" style="padding:var(--s-2) var(--s-4);background:var(--c-primary-fill);color:white;border:none;border-radius:var(--s-2);cursor:pointer;">
             Reload
           </button>
@@ -120,7 +120,7 @@ initApp().catch((err) => {
   document.body.innerHTML = `
     <div style="padding:var(--s-4);text-align:center;">
       <h2 style="color:var(--c-danger);">Fatal Error</h2>
-      <p>${err.message || err}</p>
+      <p>${escapeHtml(err.message || err)}</p>
       <button onclick="window.location.reload()" style="margin-top:var(--s-3);padding:var(--s-2) var(--s-4);">Reload Page</button>
     </div>
   `;
