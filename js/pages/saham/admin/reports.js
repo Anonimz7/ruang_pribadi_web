@@ -7,6 +7,9 @@ import { toast } from '../../../ui/toast.js';
 export function render() {
   const state = {
     prefs: { auto_send: false, last_report_at: null, last_auto_send_at: null },
+    prefsLoaded: false,
+    prefsLoading: true,
+    prefsLoadError: '',
     saving: false,
   };
 
@@ -24,6 +27,7 @@ export function render() {
   container.appendChild(historyCard);
 
   async function loadPrefs() {
+    state.prefsLoading = true;
     try {
       const res = await Api.get('/reports/last');
       state.prefs = {
@@ -31,8 +35,15 @@ export function render() {
         last_report_at: res?.last_report_at || null,
         last_auto_send_at: res?.last_auto_send_at || null,
       };
+      state.prefsLoaded = true;
+      state.prefsLoadError = '';
     } catch (e) {
-      state.prefs = { auto_send: false, last_report_at: null, last_auto_send_at: null };
+      // Jangan tampilkan default OFF seolah setting asli: tandai gagal
+      // agar Save terblokir dan tidak menimpa preferensi yang sebenarnya.
+      state.prefsLoaded = false;
+      state.prefsLoadError = e.message || String(e);
+    } finally {
+      state.prefsLoading = false;
     }
     renderPrefs();
   }
@@ -43,17 +54,20 @@ export function render() {
     card.querySelector('.card__head').innerHTML = '<div class="card__title">Report Preferences</div>';
 
     const body = createEl('div', { style: { display: 'flex', flexDirection: 'column', gap: 'var(--s-4)' } });
+    const prefsReady = state.prefsLoaded && !state.prefsLoading;
     body.innerHTML = `
+      ${state.prefsLoading ? '<div style="font-size:var(--text-sm);color:var(--c-text-3);">Loading preferences...</div>' : ''}
+      ${!state.prefsLoading && state.prefsLoadError ? `<div style="font-size:var(--text-sm);color:var(--c-danger);">Failed to load preferences: ${escapeHtml(state.prefsLoadError)}. Saving is disabled until preferences load successfully.</div>` : ''}
       <div class="field field--inline" style="justify-content:space-between;">
         <label class="field__label">Auto-send reports to email</label>
-        <div class="toggle ${state.prefs.auto_send ? 'toggle--on' : 'toggle--off'}" id="auto-send-toggle"></div>
+        <div class="toggle ${state.prefs.auto_send ? 'toggle--on' : 'toggle--off'}" id="auto-send-toggle" ${prefsReady && !state.saving ? '' : 'aria-disabled="true" style="opacity:0.5;pointer-events:none;"'}></div>
       </div>
       <div style="font-size:var(--text-sm);color:var(--c-text-3);">
         Last generated: ${state.prefs.last_report_at ? new Date(state.prefs.last_report_at).toLocaleString('en-US') : '-'}<br>
         Last auto-send: ${state.prefs.last_auto_send_at ? new Date(state.prefs.last_auto_send_at).toLocaleString('en-US') : '-'}
       </div>
       <div style="display:flex;gap:var(--s-3);">
-        <button class="btn btn--primary" id="save-prefs" ${state.saving ? 'disabled' : ''}>
+        <button class="btn btn--primary" id="save-prefs" ${state.saving || !prefsReady ? 'disabled' : ''}>
           ${state.saving ? '<span style="width:18px;height:18px;border:2px solid rgba(255,255,255,0.5);border-top-color:white;border-radius:50%;animation:spin 0.8s linear infinite;"></span> Saving...' : icons['save'] + ' Save Preferences'}
         </button>
       </div>
@@ -62,22 +76,27 @@ export function render() {
 
     const toggle = body.querySelector('#auto-send-toggle');
     toggle.addEventListener('click', () => {
+      if (!state.prefsLoaded || state.prefsLoading || state.saving) return;
       state.prefs.auto_send = !state.prefs.auto_send;
       renderPrefs();
     });
 
     const saveBtn = body.querySelector('#save-prefs');
     saveBtn.addEventListener('click', async () => {
+      if (state.saving || !state.prefsLoaded || state.prefsLoading) return;
       state.saving = true;
       renderPrefs();
       try {
         const res = await Api.put('/reports/preferences', { auto_send: state.prefs.auto_send });
         if (res?.success) {
           toast('Preferences saved successfully', { type: 'success' });
-          loadPrefs();
+          await loadPrefs();
+        } else {
+          toast('Failed to save: ' + (res?.message || 'unknown error'), { type: 'error' });
         }
       } catch (e) {
         toast('Failed to save: ' + (e.message || e), { type: 'error' });
+      } finally {
         state.saving = false;
         renderPrefs();
       }
@@ -130,6 +149,7 @@ export function render() {
   };
 
   // Init
+  renderPrefs();
   loadPrefs();
   loadReportFiles();
 
