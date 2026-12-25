@@ -2,6 +2,17 @@
  * Konversi dari tools/type-writing/bahasa.html ke module SPA. Dark mode di-scope ke halaman. */
 import { createEl } from '../../../utils/dom.js';
 
+// Dependensi eksternal mode ini hanya ikon Font Awesome (pola CDN yang sama
+// dengan hub type-writing.js); dimuat sekali dan dipakai bersama antar-render.
+function ensureDeps() {
+  if (!document.querySelector('link[href*="font-awesome"]')) {
+    const l = document.createElement('link');
+    l.rel = 'stylesheet';
+    l.href = 'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css';
+    document.head.appendChild(l);
+  }
+}
+
 const CSS = `
         twb-root {
             font-family: "Segoe UI", "Hiragino Sans GB", "Microsoft YaHei", "Meiryo", "Apple SD Gothic Neo", sans-serif;
@@ -813,17 +824,17 @@ const BODY = `<div id="chat-container">
 
         <div class="button-group">
              <button id="cmd-generateResponse">Send Message</button>
-             <button id="pause-resume-button" id="cmd-togglePauseResume" disabled>Pause Typing</button>
-             <button id="stop-button" id="cmd-stopTyping" disabled>Stop Typing</button>
+             <button id="pause-resume-button" data-cmd="togglePauseResume" disabled>Pause Typing</button>
+             <button id="stop-button" data-cmd="stopTyping" disabled>Stop Typing</button>
         </div>
 
-        <button id="config-toggle-button" id="cmd-toggleConfigPopup">
+        <button id="config-toggle-button" data-cmd="toggleConfigPopup">
             <i class="fas fa-cog"></i> </button>
 
          <div id="modal-backdrop"></div>
 
         <div id="config-popup">
-             <button class="close-button" id="cmd-toggleConfigPopup">
+             <button class="close-button" data-cmd="toggleConfigPopup">
                 <i class="fas fa-times"></i> </button>
 
             <h3>Typing Speed Configuration (ms)</h3>
@@ -1064,12 +1075,15 @@ function initMode(page) {
     
     const el_generateResponse = page.querySelector('#cmd-generateResponse');
     if (el_generateResponse) el_generateResponse.addEventListener('click', generateResponse);
-    const el_togglePauseResume = page.querySelector('#cmd-togglePauseResume');
+    const el_togglePauseResume = page.querySelector('[data-cmd="togglePauseResume"]');
     if (el_togglePauseResume) el_togglePauseResume.addEventListener('click', togglePauseResume);
-    const el_stopTyping = page.querySelector('#cmd-stopTyping');
+    const el_stopTyping = page.querySelector('[data-cmd="stopTyping"]');
     if (el_stopTyping) el_stopTyping.addEventListener('click', stopTyping);
-    const el_toggleConfigPopup = page.querySelector('#cmd-toggleConfigPopup');
-    if (el_toggleConfigPopup) el_toggleConfigPopup.addEventListener('click', toggleConfigPopup);
+    // Tombol buka dan tutup popup memakai perintah yang sama, jadi keduanya
+    // diikat lewat data-cmd (id harus unik per dokumen).
+    page.querySelectorAll('[data-cmd="toggleConfigPopup"]').forEach((el) => {
+      el.addEventListener('click', toggleConfigPopup);
+    });
     const el_toggleDarkMode = page.querySelector('#cmd-toggleDarkMode');
     if (el_toggleDarkMode) el_toggleDarkMode.addEventListener('click', toggleDarkMode);
 
