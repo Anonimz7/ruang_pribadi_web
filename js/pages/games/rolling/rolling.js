@@ -328,6 +328,9 @@ function finishSpin() {
 
   const placeholder = resultPlaceholderEl;
   if (placeholder) {
+    // startSpin menyembunyikan placeholder; pulihkan display flex awalnya
+    // supaya kartu hasil benar-benar tampil.
+    placeholder.style.display = 'flex';
     placeholder.innerHTML = '';
     placeholder.appendChild(buildResultCard(result));
   }
