@@ -60,28 +60,28 @@ export function render() {
       <div style="display:flex;gap:var(--s-3);flex-wrap:wrap;align-items:flex-end;">
         <div class="search${state.searchTerm ? ' has-clear' : ''}" style="flex:1;min-width:200px;">
           <span class="search__icon">${icons['search']}</span>
-          <input type="text" class="search__input" placeholder="Search ticker or name..." value="${state.searchTerm}">
+          <input type="text" class="search__input" placeholder="Search ticker or name..." value="${escapeHtml(state.searchTerm)}">
           <button type="button" class="search__clear" aria-label="Clear search">${icons['x']}</button>
         </div>
         <div class="field" style="width:140px;min-width:140px;">
           <label class="field__label">Sector</label>
           <select class="field__select" id="filter-sector">
             <option value="">All</option>
-            ${state.sectors.map(s => `<option value="${s}" ${s === state.sector ? 'selected' : ''}>${s}</option>`).join('')}
+            ${state.sectors.map(s => `<option value="${escapeHtml(s)}" ${s === state.sector ? 'selected' : ''}>${escapeHtml(s)}</option>`).join('')}
           </select>
         </div>
         <div class="field" style="width:150px;min-width:150px;">
           <label class="field__label">Primary</label>
           <select class="field__select" id="filter-primary" ${state.sector ? '' : 'disabled'}>
             <option value="">All</option>
-            ${state.primaryOptions.map(s => `<option value="${s}" ${s === state.primary ? 'selected' : ''}>${s}</option>`).join('')}
+            ${state.primaryOptions.map(s => `<option value="${escapeHtml(s)}" ${s === state.primary ? 'selected' : ''}>${escapeHtml(s)}</option>`).join('')}
           </select>
         </div>
         <div class="field" style="width:150px;min-width:150px;">
           <label class="field__label">Sub Sector</label>
           <select class="field__select" id="filter-sub" ${(state.sector && state.primary) ? '' : 'disabled'}>
             <option value="">All</option>
-            ${state.subOptions.map(s => `<option value="${s}" ${s === state.subSector ? 'selected' : ''}>${s}</option>`).join('')}
+            ${state.subOptions.map(s => `<option value="${escapeHtml(s)}" ${s === state.subSector ? 'selected' : ''}>${escapeHtml(s)}</option>`).join('')}
           </select>
         </div>
         ${(state.sector || state.primary || state.subSector)
@@ -197,7 +197,7 @@ export function render() {
     } catch (e) {
       state.stocks = [];
       state.total = 0;
-      tableWrap.innerHTML = `<div class="empty" style="padding:var(--s-4);color:var(--c-danger);"><p>Failed to load: ${e.message || e}</p></div>`;
+      tableWrap.innerHTML = `<div class="empty" style="padding:var(--s-4);color:var(--c-danger);"><p>Failed to load: ${escapeHtml(e.message || e)}</p></div>`;
     }
 
     renderTable();
@@ -236,21 +236,21 @@ export function render() {
             nowrap: true
           });
           const sectorBadge = StockSectorBadge(s.sector, true);
-          const eyeTitle = delisted ? 'Stock has been delisted' : `Analyze ${s.ticker} (opens in a new tab)`;
+          const eyeTitle = escapeHtml(delisted ? 'Stock has been delisted' : `Analyze ${s.ticker} (opens in a new tab)`);
           return `
-            <tr class="stock-list-page__row${delisted ? ' stock-list-page__row--delisted' : ''}" data-ticker="${s.ticker}"${delisted ? '' : ' data-open="1"'}>
+            <tr class="stock-list-page__row${delisted ? ' stock-list-page__row--delisted' : ''}" data-ticker="${escapeHtml(s.ticker)}"${delisted ? '' : ' data-open="1"'}>
               <td>${delisted
-                ? `<span class="stock-list-page__ticker stock-list-page__ticker--delisted">${s.ticker}</span>`
-                : `<a href="${analysisUrl}" target="_blank" rel="noopener" class="stock-list-page__ticker" title="Analyze ${s.ticker} (opens in a new tab)" onclick="localStorage.setItem('stocks_initial_ticker','${s.ticker}')">${s.ticker}</a>`}
+                ? `<span class="stock-list-page__ticker stock-list-page__ticker--delisted">${escapeHtml(s.ticker)}</span>`
+                : `<a href="${escapeHtml(analysisUrl)}" target="_blank" rel="noopener" class="stock-list-page__ticker" title="Analyze ${escapeHtml(s.ticker)} (opens in a new tab)" data-ticker="${escapeHtml(s.ticker)}">${escapeHtml(s.ticker)}</a>`}
               </td>
               <td style="font-weight:500;">${escapeHtml(s.company_name)}</td>
               <td>${sectorBadge ? sectorBadge.outerHTML : '<span class="badge badge--neutral">-</span>'}</td>
-              <td style="font-size:var(--text-sm);color:var(--c-text-3);">${s.sub_sector || '-'}</td>
+              <td style="font-size:var(--text-sm);color:var(--c-text-3);">${escapeHtml(s.sub_sector || '-')}</td>
               <td style="white-space:nowrap;">${statusBadge.outerHTML}</td>
               <td><div class="table__actions">
                 ${delisted
                   ? `<button class="btn btn--ghost btn--sm" disabled title="${eyeTitle}" aria-label="${eyeTitle}">${icons['eye']}</button>`
-                  : `<a class="btn btn--ghost btn--sm" href="${analysisUrl}" target="_blank" rel="noopener" title="${eyeTitle}" aria-label="${eyeTitle}" onclick="localStorage.setItem('stocks_initial_ticker','${s.ticker}')">${icons['eye']}</a>`}
+                  : `<a class="btn btn--ghost btn--sm" href="${escapeHtml(analysisUrl)}" target="_blank" rel="noopener" title="${eyeTitle}" aria-label="${eyeTitle}" data-ticker="${escapeHtml(s.ticker)}">${icons['eye']}</a>`}
               </div></td>
             </tr>`;
         }).join('')}
@@ -262,6 +262,8 @@ export function render() {
     // Tautan di dalam baris (ticker, tombol view) sudah punya perilakunya sendiri,
     // jadi tidak boleh ikut kena handler ini.
     table.addEventListener('click', (e) => {
+      const link = e.target.closest('a[data-ticker]');
+      if (link) localStorage.setItem('stocks_initial_ticker', link.dataset.ticker);
       if (e.target.closest('a, .table__actions')) return;
       const tr = e.target.closest('tr[data-open]');
       if (!tr) return;

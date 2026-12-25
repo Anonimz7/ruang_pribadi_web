@@ -7,16 +7,11 @@
  * - Baris bisa di-expand di tempat untuk melihat seluruh flag + tombol
  *   "Buka analisis" (tab baru, pola localStorage stocks_initial_ticker).
  */
-import { createEl } from '../../utils/dom.js';
+import { createEl, escapeHtml } from '../../utils/dom.js';
 import { icons } from '../../ui/icons.js';
 import Api from '../../core/api.js';
 import { DelistedBadge, StockSectorBadge } from '../../ui/stock-widgets.js';
 import { pagerHtml, pageInfoText } from '../../ui/pagination.js';
-
-/** Escape teks dari data server sebelum masuk innerHTML. */
-const escapeHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => (
-  { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
-));
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug',
   'Sep', 'Oct', 'Nov', 'Dec'];
@@ -185,14 +180,14 @@ export function render() {
         <span><strong>${escapeHtml(s.ticker)}</strong> — ${escapeHtml(s.company_name)}
           · ${escapeHtml(s.primary_sector || s.sector || '-')}${s.sub_sector ? ` / ${escapeHtml(s.sub_sector)}` : ''}</span>
         <span class="pemantauan-page__tone">
-          ${s.danger_count} red · ${s.warning_count} orange ·
-          flagged since ${fmtDate(s.flag_since)} (${relLabel(s.flag_since)})
+          ${escapeHtml(s.danger_count)} red · ${escapeHtml(s.warning_count)} orange ·
+          flagged since ${escapeHtml(fmtDate(s.flag_since))} (${escapeHtml(relLabel(s.flag_since))})
         </span>
       </div>
       ${list}
       <div class="pemantauan-page__detail-actions">
-        <a class="btn btn--sm" href="${analysisUrl}" target="_blank" rel="noopener"
-           onclick="localStorage.setItem('stocks_initial_ticker','${escapeHtml(s.ticker)}')">Open analysis</a>
+        <a class="btn btn--sm" href="${escapeHtml(analysisUrl)}" target="_blank" rel="noopener"
+           data-ticker="${escapeHtml(s.ticker)}">Open analysis</a>
         <span class="pemantauan-page__tone">Flag change history is on the stock card
           (IDX Stocks → Remarks section).</span>
       </div>
@@ -257,7 +252,7 @@ export function render() {
       if (group && group !== lastGroup) {
         lastGroup = group;
         rows.push(`<tr class="pemantauan-page__group">
-          <td colspan="4">${escapeHtml(fmtDate(group))} · ${groupCount(group)} stocks
+          <td colspan="4">${escapeHtml(fmtDate(group))} · ${escapeHtml(groupCount(group))} stocks
             <span class="pemantauan-page__tone">(${escapeHtml(relLabel(group))})</span></td>
         </tr>`);
       }
@@ -272,7 +267,7 @@ export function render() {
       });
       const statusHtml = badge ? badge.outerHTML : '';
       const sectorBadge = StockSectorBadge(s.sector, true);
-      const eyeTitle = delisted ? 'Stock has been delisted' : `Analysis of ${s.ticker} (opens in new tab)`;
+      const eyeTitle = escapeHtml(delisted ? 'Stock has been delisted' : `Analysis of ${s.ticker} (opens in new tab)`);
       const open = state.expanded === s.ticker;
 
       rows.push(`
@@ -280,9 +275,9 @@ export function render() {
           <td>
             ${delisted
               ? `<span class="pemantauan-page__ticker pemantauan-page__ticker--delisted">${escapeHtml(s.ticker)}</span>`
-              : `<a href="${analysisUrl}" target="_blank" rel="noopener" class="pemantauan-page__ticker"
+              : `<a href="${escapeHtml(analysisUrl)}" target="_blank" rel="noopener" class="pemantauan-page__ticker"
                    title="Analysis of ${escapeHtml(s.ticker)} (opens in new tab)"
-                   onclick="localStorage.setItem('stocks_initial_ticker','${escapeHtml(s.ticker)}')">${escapeHtml(s.ticker)}</a>`}
+                   data-ticker="${escapeHtml(s.ticker)}">${escapeHtml(s.ticker)}</a>`}
             <div class="pemantauan-page__name">${escapeHtml(s.company_name)}
               ${sectorBadge ? sectorBadge.outerHTML : ''}
               ${statusHtml ? ` ${statusHtml}` : ''}</div>
@@ -297,9 +292,9 @@ export function render() {
                     title="${open ? 'Close details' : 'See all flags'}">${icons['chevron-down']}</button>
             ${delisted
               ? `<button class="btn btn--ghost btn--sm" disabled title="${eyeTitle}" aria-label="${eyeTitle}">${icons['eye']}</button>`
-              : `<a class="btn btn--ghost btn--sm" href="${analysisUrl}" target="_blank" rel="noopener"
+              : `<a class="btn btn--ghost btn--sm" href="${escapeHtml(analysisUrl)}" target="_blank" rel="noopener"
                    title="${eyeTitle}" aria-label="${eyeTitle}"
-                   onclick="localStorage.setItem('stocks_initial_ticker','${escapeHtml(s.ticker)}')">${icons['eye']}</a>`}
+                   data-ticker="${escapeHtml(s.ticker)}">${icons['eye']}</a>`}
           </div></td>
         </tr>`);
 
@@ -317,6 +312,8 @@ export function render() {
     // Klik baris (atau tombol ⌄) → expand/tutup detail di tempat.
     // Tautan & tombol aksi di dalam baris punya perilakunya sendiri.
     table.addEventListener('click', (e) => {
+      const link = e.target.closest('a[data-ticker]');
+      if (link) { localStorage.setItem('stocks_initial_ticker', link.dataset.ticker); return; }
       const exp = e.target.closest('.pemantauan-page__expand');
       if (exp) { toggleExpand(exp.dataset.expand); return; }
       if (e.target.closest('a, .table__actions, button')) return;
@@ -329,7 +326,8 @@ export function render() {
     state.expanded = state.expanded === ticker ? null : ticker;
     renderTable();
     // Pertahankan fokus keyboard pada baris yang sama setelah render ulang.
-    const btn = tableWrap.querySelector(`[data-expand="${ticker}"]`);
+    const btn = [...tableWrap.querySelectorAll('[data-expand]')]
+      .find((b) => b.dataset.expand === ticker);
     if (btn) btn.focus();
   }
 

@@ -122,7 +122,7 @@ export function render() {
 
     const tdTier = createEl('td');
     const tierTone = { admin: 'danger', premium: 'primary', member: 'success', guest: 'neutral' }[u.tier] || 'neutral';
-    tdTier.innerHTML = `<span class="badge badge--${tierTone}">${escapeHtml(u.tier)} (${u.rank ?? '?'})</span>`;
+    tdTier.innerHTML = `<span class="badge badge--${tierTone}">${escapeHtml(u.tier)} (${escapeHtml(u.rank ?? '?')})</span>`;
     tr.appendChild(tdTier);
 
     const tdLogin = createEl('td');
@@ -244,7 +244,7 @@ export function render() {
     `;
 
     const modal = createModal({
-      title: `Edit User: ${user.username}`,
+      title: `Edit User: ${escapeHtml(user.username)}`,
       content: form,
       width: '420px',
     });

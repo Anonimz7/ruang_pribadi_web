@@ -8,7 +8,7 @@
  * mata uang — tiap baris HANYA menampilkan harga saat ini, tertinggi
  * dan terendah (Current/High/Low dari /series) — tanpa tabel riwayat
  * periode. Klik baris -> grafik seri itu di bawah daftar. */
-import { createEl } from '../../utils/dom.js';
+import { createEl, escapeHtml } from '../../utils/dom.js';
 import { icons } from '../../ui/icons.js';
 import Api from '../../core/api.js';
 import { toast } from '../../ui/toast.js';
@@ -228,7 +228,7 @@ function renderHeader() {
   const com = mdState.status.commodity;
   const fx = mdState.status.fx;
   const cov = (c, label) => c
-    ? `${label}: latest ${c.latest || '-'} · ${fmtPrice(c.total)} rows`
+    ? `${label}: latest ${escapeHtml(c.latest || '-')} · ${escapeHtml(fmtPrice(c.total))} rows`
     : `${label}: loading…`;
   el.innerHTML = `
     <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:var(--s-3);">
@@ -244,7 +244,7 @@ function renderTabs() {
   const el = mdRootEl.querySelector('.market-data-page__tabs');
   if (!el) return;
   el.innerHTML = Object.keys(KIND_LABEL).map((k) => `
-    <button type="button" class="btn btn--sm market-data-page__chip ${mdState.kind === k ? 'market-data-page__chip--active' : ''}" data-kind="${k}">${KIND_LABEL[k]}</button>
+    <button type="button" class="btn btn--sm market-data-page__chip ${mdState.kind === k ? 'market-data-page__chip--active' : ''}" data-kind="${escapeHtml(k)}">${escapeHtml(KIND_LABEL[k])}</button>
   `).join('');
   el.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
     if (mdState.kind === b.dataset.kind) return;
@@ -278,18 +278,18 @@ function renderSeriesList() {
       && mdState.selected.series_code === s.series_code
       && mdState.selected.frequency === s.frequency;
     return `
-    <tr class="market-data-page__summary-row ${active ? 'market-data-page__summary-row--active' : ''}" data-source="${s.source}" data-code="${s.series_code}" data-freq="${s.frequency}">
+    <tr class="market-data-page__summary-row ${active ? 'market-data-page__summary-row--active' : ''}" data-source="${escapeHtml(s.source)}" data-code="${escapeHtml(s.series_code)}" data-freq="${escapeHtml(s.frequency)}">
       <td>
-        <div style="font-weight:600;">${s.display_name || s.indicator || s.series_code}</div>
-        <div style="color:var(--c-text-3);font-size:var(--text-xs);">${s.source} · ${s.series_code} · ${s.frequency}${s.unit ? ` · ${s.unit}` : ''}</div>
+        <div style="font-weight:600;">${escapeHtml(s.display_name || s.indicator || s.series_code)}</div>
+        <div style="color:var(--c-text-3);font-size:var(--text-xs);">${escapeHtml(s.source)} · ${escapeHtml(s.series_code)} · ${escapeHtml(s.frequency)}${s.unit ? ` · ${escapeHtml(s.unit)}` : ''}</div>
       </td>
-      <td style="text-align:right;">${fmtValue(s.current)}</td>
-      <td style="text-align:right;">${fmtValue(s.high)}</td>
-      <td style="text-align:right;">${fmtValue(s.low)}</td>
+      <td style="text-align:right;">${escapeHtml(fmtValue(s.current))}</td>
+      <td style="text-align:right;">${escapeHtml(fmtValue(s.high))}</td>
+      <td style="text-align:right;">${escapeHtml(fmtValue(s.low))}</td>
     </tr>`;
   }).join('');
   const more = (mdState.offset + mdState.series.length < mdState.total)
-    ? `<button type="button" class="btn btn--sm market-data-page__more">Load more (${fmtPrice(mdState.total - mdState.offset - mdState.series.length)} remaining)</button>`
+    ? `<button type="button" class="btn btn--sm market-data-page__more">Load more (${escapeHtml(fmtPrice(mdState.total - mdState.offset - mdState.series.length))} remaining)</button>`
     : '';
   el.innerHTML = `
     <div class="card" style="overflow-x:auto;">
@@ -333,9 +333,9 @@ function renderDetail() {
   const low = vals.length ? Math.min(...vals) : null;
   const stat = (label, value, sub) => `
     <div>
-      <div style="font-size:var(--text-xs);color:var(--c-text-3);">${label}</div>
-      <div style="font-size:var(--text-lg);font-weight:700;">${fmtValue(value)}</div>
-      ${sub ? `<div style="font-size:var(--text-xs);color:var(--c-text-3);">${sub}</div>` : ''}
+      <div style="font-size:var(--text-xs);color:var(--c-text-3);">${escapeHtml(label)}</div>
+      <div style="font-size:var(--text-lg);font-weight:700;">${escapeHtml(fmtValue(value))}</div>
+      ${sub ? `<div style="font-size:var(--text-xs);color:var(--c-text-3);">${escapeHtml(sub)}</div>` : ''}
     </div>`;
   const panel = chartPanel(mdState.selected.display_name || meta.indicator || mdState.selected.series_code,
     `${meta.source || ''} · ${meta.frequency || ''}${meta.unit ? ` · ${meta.unit}` : ''}${meta.currency ? ` · ${meta.currency}` : ''}`,
@@ -345,8 +345,8 @@ function renderDetail() {
   head.innerHTML = `
     <div style="display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:var(--s-3);margin-bottom:var(--s-4);">
       <div>
-        <div style="font-size:var(--text-lg);font-weight:700;">${mdState.selected.display_name || meta.indicator || mdState.selected.series_code}</div>
-        <div style="font-size:var(--text-xs);color:var(--c-text-3);margin-top:2px;">${meta.source || ''} · ${meta.series_code || mdState.selected.series_code} · ${meta.frequency || ''}${meta.unit ? ` · ${meta.unit}` : ''}</div>
+        <div style="font-size:var(--text-lg);font-weight:700;">${escapeHtml(mdState.selected.display_name || meta.indicator || mdState.selected.series_code)}</div>
+        <div style="font-size:var(--text-xs);color:var(--c-text-3);margin-top:2px;">${escapeHtml(meta.source || '')} · ${escapeHtml(meta.series_code || mdState.selected.series_code)} · ${escapeHtml(meta.frequency || '')}${meta.unit ? ` · ${escapeHtml(meta.unit)}` : ''}</div>
       </div>
       <div style="display:flex;gap:var(--s-5);text-align:right;">
         ${stat('Current', last.value, last.period)}

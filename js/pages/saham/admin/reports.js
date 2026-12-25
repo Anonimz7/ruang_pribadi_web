@@ -1,5 +1,5 @@
 /* pages/admin/reports.js — Reports Admin with API */
-import { createEl } from '../../../utils/dom.js';
+import { createEl, escapeHtml, safeUrl } from '../../../utils/dom.js';
 import { icons } from '../../../ui/icons.js';
 import Api, { ApiError } from '../../../core/api.js';
 import { toast } from '../../../ui/toast.js';
@@ -92,7 +92,7 @@ export function render() {
       const files = res?.files || [];
       renderHistory(files);
     } catch (e) {
-      historyCard.innerHTML = '<div class="empty" style="padding:var(--s-4);color:var(--c-danger);"><p>Failed to load history: ' + (e.message || e) + '</p></div>';
+      historyCard.innerHTML = '<div class="empty" style="padding:var(--s-4);color:var(--c-danger);"><p>Failed to load history: ' + escapeHtml(e.message || e) + '</p></div>';
     }
   }
 
@@ -113,10 +113,10 @@ export function render() {
         const fname = f.name || f.filename || 'report.csv';
         row.innerHTML = `
           <div>
-            <div style="font-weight:500;font-size:var(--text-sm);">${fname}</div>
+            <div style="font-weight:500;font-size:var(--text-sm);">${escapeHtml(fname)}</div>
             <div style="font-size:var(--text-xs);color:var(--c-text-3);">${new Date(f.generated_at || f.created_at).toLocaleString('en-US')}</div>
           </div>
-          <a href="${Api.getDownloadUrl('/reports/download/' + encodeURIComponent(fname))}" class="btn btn--ghost btn--sm" title="Download">${icons['download']}</a>
+          <a href="${safeUrl(Api.getDownloadUrl('/reports/download/' + encodeURIComponent(fname)))}" class="btn btn--ghost btn--sm" title="Download">${icons['download']}</a>
         `;
         body.appendChild(row);
       });

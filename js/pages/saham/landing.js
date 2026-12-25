@@ -6,7 +6,7 @@
 import { store, subscribe } from '../../core/state.js';
 import { Auth } from '../../core/auth.js';
 import { navigate } from '../../core/router.js';
-import { createEl } from '../../utils/dom.js';
+import { createEl, escapeHtml } from '../../utils/dom.js';
 import { icons } from '../../ui/icons.js';
 import { fetchLandingConfig } from '../../core/menu-config.js';
 import { showLogin } from '../login-modal.js';
@@ -41,8 +41,8 @@ export function render() {
     const chip = createEl('button', { class: 'landing-user' }, []);
     const name = store.username || 'User';
     chip.innerHTML = `
-      <span class="landing-user__avatar">${name.substring(0, 1).toUpperCase()}</span>
-      <span class="landing-user__name">${name}</span>
+      <span class="landing-user__avatar">${escapeHtml(name.substring(0, 1).toUpperCase())}</span>
+      <span class="landing-user__name">${escapeHtml(name)}</span>
     `;
     chip.addEventListener('click', () => openProfileModal());
     topbar.appendChild(chip);

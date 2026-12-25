@@ -173,7 +173,7 @@ export function render() {
       const data = await Api.get('/news/domains');
       state.domains = data || [];
       domainFilter.innerHTML = '<option value="">All Domains</option>' +
-        state.domains.map(d => `<option value="${d.domain}" ${d.domain === state.filterDomain ? 'selected' : ''}>${d.domain} (${d.article_count})</option>`).join('');
+        state.domains.map(d => `<option value="${escapeHtml(d.domain)}" ${d.domain === state.filterDomain ? 'selected' : ''}>${escapeHtml(d.domain)} (${escapeHtml(d.article_count)})</option>`).join('');
     } catch (e) {
       console.error('[News] Failed to load domains:', e);
       state.domains = [];
@@ -239,7 +239,7 @@ export function render() {
           </div>
           <div style="display:flex;gap:var(--s-3);align-items:center;font-size:var(--text-xs);color:var(--c-text-3);flex-wrap:wrap;">
             <span class="badge badge--neutral">${escapeHtml(a.domain || 'unknown')}</span>
-            <span>${formatTimeAgo(a.pub_display)}</span>
+            <span>${escapeHtml(formatTimeAgo(a.pub_display))}</span>
             <span class="badge badge--primary">${escapeHtml(a.language || 'en')}</span>
           </div>
         </div>
@@ -273,7 +273,7 @@ export function render() {
     } catch (e) {
       listContainer.innerHTML = `
         <div class="empty-state" style="text-align:center;padding:var(--s-8);">
-          <p style="color:var(--c-danger);">Failed to load: ${e.message || e}</p>
+          <p style="color:var(--c-danger);">Failed to load: ${escapeHtml(e.message || e)}</p>
         </div>
       `;
     }
@@ -320,15 +320,15 @@ const AVATAR_COLORS = ['#5B8DEF', '#E07B54', '#4CAF7D', '#9B6FE0', '#D9A13B', '#
       summary.style.cssText = 'display:flex;align-items:center;gap:var(--s-3);padding:var(--s-3) var(--s-2);border-radius:var(--radius);transition:background 0.15s ease;user-select:none;';
 
       summary.innerHTML = `
-        <span class="news-topic__badge">${g.count}</span>
+        <span class="news-topic__badge">${escapeHtml(g.count)}</span>
         <span style="flex:1;min-width:0;">
           <div class="news-topic__title">
             <a href="${safeUrl(master.url)}" target="_blank" rel="noopener">${escapeHtml(master.title)}</a>
           </div>
           <div class="news-topic__meta">
-            ${domains.map(d => `<span class="news-topic__avatar" data-domain="${d}">${d.substring(0, 1).toUpperCase()}</span>`).join('')}
-            <span>${formatTimeAgo(master.pub_display)}</span>
-            <span class="news-topic__lang">${master.language || 'en'}</span>
+            ${domains.map(d => `<span class="news-topic__avatar" data-domain="${escapeHtml(d)}">${escapeHtml(d.substring(0, 1).toUpperCase())}</span>`).join('')}
+            <span>${escapeHtml(formatTimeAgo(master.pub_display))}</span>
+            <span class="news-topic__lang">${escapeHtml(master.language || 'en')}</span>
           </div>
         </span>
         <span class="news-topic__chevron">
@@ -365,7 +365,7 @@ const AVATAR_COLORS = ['#5B8DEF', '#E07B54', '#4CAF7D', '#9B6FE0', '#D9A13B', '#
       const summary = createEl('summary');
       summary.style.cssText = 'display:flex;align-items:center;gap:var(--s-2);padding:var(--s-2);border-radius:var(--radius);cursor:pointer;user-select:none;font-size:var(--text-xs);color:var(--c-text-3);text-transform:uppercase;letter-spacing:0.05em;';
       summary.innerHTML = `
-        <span>Other standalone articles · ${state.singlesTotal}</span>
+        <span>Other standalone articles · ${escapeHtml(state.singlesTotal)}</span>
         <span class="news-topic__chevron">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
         </span>
@@ -411,8 +411,8 @@ const AVATAR_COLORS = ['#5B8DEF', '#E07B54', '#4CAF7D', '#9B6FE0', '#D9A13B', '#
           </div>
           <div class="news-topic__meta">
             <span class="news-topic__avatar" data-domain="${escapeHtml(master.domain)}">${escapeHtml(String(master.domain || '?').substring(0, 1).toUpperCase())}</span>
-            <span>${formatTimeAgo(master.pub_display)}</span>
-            <span class="news-topic__lang">${master.language || 'en'}</span>
+            <span>${escapeHtml(formatTimeAgo(master.pub_display))}</span>
+            <span class="news-topic__lang">${escapeHtml(master.language || 'en')}</span>
           </div>
         </span>
       `;
@@ -428,10 +428,10 @@ const AVATAR_COLORS = ['#5B8DEF', '#E07B54', '#4CAF7D', '#9B6FE0', '#D9A13B', '#
       const pager = createEl('div');
       pager.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:var(--s-2);padding:var(--s-3) var(--s-2);';
       pager.innerHTML = `
-        <span style="font-size:var(--text-xs);color:var(--c-text-3);">${start + 1}-${Math.min(start + perPage, total)} of ${total}</span>
+        <span style="font-size:var(--text-xs);color:var(--c-text-3);">${start + 1}-${Math.min(start + perPage, total)} of ${escapeHtml(total)}</span>
         <div style="display:flex;gap:var(--s-2);">
           <button class="btn btn--ghost btn--sm" ${page <= 1 ? 'disabled' : ''}>Prev</button>
-          <button class="btn btn--primary btn--sm">${page}</button>
+          <button class="btn btn--primary btn--sm">${escapeHtml(page)}</button>
           <button class="btn btn--ghost btn--sm" ${page >= totalPages ? 'disabled' : ''}>Next</button>
         </div>
       `;
@@ -461,7 +461,7 @@ const AVATAR_COLORS = ['#5B8DEF', '#E07B54', '#4CAF7D', '#9B6FE0', '#D9A13B', '#
       state.singlesPerPage = data.singles_per_page || state.singlesPerPage;
       renderSinglesPage(body);
     } catch (e) {
-      body.innerHTML = `<div style="padding:var(--s-4);text-align:center;color:var(--c-danger);font-size:var(--text-xs);">Failed to load: ${e.message || e}</div>`;
+      body.innerHTML = `<div style="padding:var(--s-4);text-align:center;color:var(--c-danger);font-size:var(--text-xs);">Failed to load: ${escapeHtml(e.message || e)}</div>`;
     }
   }
 
@@ -469,11 +469,11 @@ const AVATAR_COLORS = ['#5B8DEF', '#E07B54', '#4CAF7D', '#9B6FE0', '#D9A13B', '#
     const { totalPages, first, last } = pageInfo(state.page, state.perPage, state.total);
     pagination.innerHTML = `
       <span style="font-size:var(--text-sm);color:var(--c-text-3);">
-        Showing ${first}-${last} of ${state.total} articles
+        Showing ${escapeHtml(first)}-${escapeHtml(last)} of ${escapeHtml(state.total)} articles
       </span>
       <div style="display:flex;gap:var(--s-2);">
         <button class="btn btn--ghost btn--sm" ${state.page <= 1 ? 'disabled' : ''} onclick="window.newsPrev()">Prev</button>
-        <button class="btn btn--primary btn--sm">${state.page}</button>
+        <button class="btn btn--primary btn--sm">${escapeHtml(state.page)}</button>
         <button class="btn btn--ghost btn--sm" ${state.page >= totalPages ? 'disabled' : ''} onclick="window.newsNext()">Next</button>
       </div>
     `;

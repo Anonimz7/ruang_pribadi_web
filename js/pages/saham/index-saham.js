@@ -156,17 +156,17 @@ export function render() {
         <div style="display:flex;align-items:flex-start;gap:var(--s-3);">
           <span class="drawer__icon" style="color:var(--c-primary);flex-shrink:0;display:inline-flex;">${icons['layers']}</span>
           <div style="flex:1;min-width:0;">
-            <div style="font-weight:600;font-size:var(--text-md);">${idx.name}</div>
-            <div style="font-size:var(--text-xs);color:var(--c-text-3);text-transform:uppercase;letter-spacing:0.05em;">${idx.code} · ${MODES[idx.weighting_mode] || idx.weighting_mode}</div>
+            <div style="font-weight:600;font-size:var(--text-md);">${escapeHtml(idx.name)}</div>
+            <div style="font-size:var(--text-xs);color:var(--c-text-3);text-transform:uppercase;letter-spacing:0.05em;">${escapeHtml(idx.code)} · ${escapeHtml(MODES[idx.weighting_mode] || idx.weighting_mode)}</div>
           </div>
           <div style="text-align:right;flex-shrink:0;">
-            <div style="font-weight:700;font-size:var(--text-md);">${fmtLevel(idx.last_level)}</div>
+            <div style="font-weight:700;font-size:var(--text-md);">${escapeHtml(fmtLevel(idx.last_level))}</div>
             <div style="font-size:var(--text-sm);font-weight:600;color:${chgColor};">${fmtPct(chg)} (daily)</div>
           </div>
         </div>
         <div style="display:flex;gap:var(--s-2);margin-top:var(--s-3);font-size:var(--text-xs);color:var(--c-text-3);flex-wrap:wrap;">
           <span style="font-weight:600;color:${trColor};">${tr == null ? '' : `${fmtPct(tr)} since start`}</span>
-          <span>${idx.member_count ?? 0} constituents</span>
+          <span>${escapeHtml(idx.member_count ?? 0)} constituents</span>
           ${idx.last_stale ? `<span style="color:var(--c-warn);">incomplete data</span>` : ''}
           ${idx.is_active ? '' : `<span style="color:var(--c-danger);">inactive</span>`}
         </div>
@@ -410,10 +410,10 @@ export function render() {
       style: { display: 'flex', gap: 'var(--s-3)', fontSize: 'var(--text-sm)', marginBottom: 'var(--s-3)', flexWrap: 'wrap' },
     });
     breadthRow.innerHTML = `
-      <span style="color:var(--c-accent);font-weight:600;">▲ ${b.advancers ?? 0} up</span>
-      <span style="color:var(--c-danger);font-weight:600;">▼ ${b.decliners ?? 0} down</span>
-      <span style="color:var(--c-text-3);">${b.unchanged ?? 0} flat</span>
-      <span style="color:var(--c-text-3);">· ${contribs.days ?? 0} days</span>
+      <span style="color:var(--c-accent);font-weight:600;">▲ ${escapeHtml(b.advancers ?? 0)} up</span>
+      <span style="color:var(--c-danger);font-weight:600;">▼ ${escapeHtml(b.decliners ?? 0)} down</span>
+      <span style="color:var(--c-text-3);">${escapeHtml(b.unchanged ?? 0)} flat</span>
+      <span style="color:var(--c-text-3);">· ${escapeHtml(contribs.days ?? 0)} days</span>
     `;
     card.appendChild(breadthRow);
 
@@ -436,10 +436,10 @@ export function render() {
       const color = c.contribution_pct >= 0 ? 'var(--c-accent)' : 'var(--c-danger)';
       tr.innerHTML = `
         <td style="color:var(--c-text-3);">${i + 1}</td>
-        <td style="font-weight:600;">${c.ticker}</td>
+        <td style="font-weight:600;">${escapeHtml(c.ticker)}</td>
         <td style="color:${color};font-weight:600;">${fmtPct(c.contribution_pct)}</td>
-        <td>${c.avg_weight_pct != null ? c.avg_weight_pct.toLocaleString('en-US') + '%' : '-'}</td>
-        <td>${c.days != null ? c.days : '-'}</td>`;
+        <td>${escapeHtml(c.avg_weight_pct != null ? c.avg_weight_pct.toLocaleString('en-US') + '%' : '-')}</td>
+        <td>${escapeHtml(c.days != null ? c.days : '-')}</td>`;
       tbody.appendChild(tr);
     });
     table.appendChild(tbody);
@@ -469,10 +469,10 @@ export function render() {
       const sectorBadge = StockSectorBadge(m.sector, true);
       tr.innerHTML = `
         <td style="color:var(--c-text-3);">${i + 1}</td>
-        <td style="font-weight:600;">${m.ticker}</td>
+        <td style="font-weight:600;">${escapeHtml(m.ticker)}</td>
         <td style="font-size:var(--text-sm);color:var(--c-text-2);">${escapeHtml(m.company_name || '-')}</td>
         <td>${sectorBadge ? sectorBadge.outerHTML : '<span class="badge badge--neutral">-</span>'}</td>
-        ${idx.weighting_mode === 'custom' ? `<td>${m.weight_pct != null ? m.weight_pct.toLocaleString('en-US') + '%' : '-'}</td>` : ''}
+        ${idx.weighting_mode === 'custom' ? `<td>${escapeHtml(m.weight_pct != null ? m.weight_pct.toLocaleString('en-US') + '%' : '-')}</td>` : ''}
         <td style="white-space:nowrap;">${badge.outerHTML}</td>`;
       tbody.appendChild(tr);
     });
@@ -726,7 +726,7 @@ export function render() {
 
     const makeSelect = (label, width) => {
       const field = createEl('div', { class: 'field', style: { width, minWidth: width } });
-      field.innerHTML = `<label class="field__label">${label}</label>`;
+      field.innerHTML = `<label class="field__label">${escapeHtml(label)}</label>`;
       const sel = createEl('select', { class: 'field__select' });
       sel.appendChild(createEl('option', { value: '' }, ['All']));
       field.appendChild(sel);
@@ -862,7 +862,7 @@ export function render() {
       if (state2.sector) {
         try {
           const options = await Api.get('/idx/sectors', { sector: state2.sector });
-          primarySel.innerHTML = '<option value="">All</option>' + (options || []).map((o) => `<option value="${o}">${o}</option>`).join('');
+          primarySel.innerHTML = '<option value="">All</option>' + (options || []).map((o) => `<option value="${escapeHtml(o)}">${escapeHtml(o)}</option>`).join('');
         } catch (_) { primarySel.innerHTML = '<option value="">All</option>'; }
       } else {
         primarySel.innerHTML = '<option value="">All</option>';
@@ -870,7 +870,7 @@ export function render() {
       if (state2.sector && state2.primary) {
         try {
           const options = await Api.get('/idx/sectors', { sector: state2.sector, primary_sector: state2.primary });
-          subSel.innerHTML = '<option value="">All</option>' + (options || []).map((o) => `<option value="${o}">${o}</option>`).join('');
+          subSel.innerHTML = '<option value="">All</option>' + (options || []).map((o) => `<option value="${escapeHtml(o)}">${escapeHtml(o)}</option>`).join('');
         } catch (_) { subSel.innerHTML = '<option value="">All</option>'; }
       } else {
         subSel.innerHTML = '<option value="">All</option>';
@@ -1085,7 +1085,7 @@ export function render() {
     async function loadSectorOptions() {
       try {
         const sectors = await Api.get('/idx/sectors');
-        sectorSel.innerHTML = '<option value="">All</option>' + (sectors || []).map((s) => `<option value="${s}">${s}</option>`).join('');
+        sectorSel.innerHTML = '<option value="">All</option>' + (sectors || []).map((s) => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
       } catch (_) {}
     }
   }

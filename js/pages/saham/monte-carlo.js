@@ -7,7 +7,7 @@
  * dan jurnal penilaian (buku besar). Halaman ini menilai, bukan memutuskan.
  * Simulasi: POST /index-saham/{id}/monte-carlo (bootstrap blok atas
  * log-return level; seed tetap; jendela selalu dilabeli). */
-import { createEl } from '../../utils/dom.js';
+import { createEl, escapeHtml } from '../../utils/dom.js';
 import { icons } from '../../ui/icons.js';
 import Api from '../../core/api.js';
 import { toast } from '../../ui/toast.js';
@@ -81,8 +81,8 @@ function statCard(label, value, color) {
     style: { padding: 'var(--s-3)', marginBottom: '0' },
   });
   el.innerHTML = `
-    <div style="font-size:var(--text-xs);color:var(--c-text-3);letter-spacing:0.04em;">${label}</div>
-    <div style="font-size:var(--text-lg);font-weight:700;margin-top:2px;${color ? `color:${color};` : ''}">${value}</div>`;
+    <div style="font-size:var(--text-xs);color:var(--c-text-3);letter-spacing:0.04em;">${escapeHtml(label)}</div>
+    <div style="font-size:var(--text-lg);font-weight:700;margin-top:2px;${color ? `color:${escapeHtml(color)};` : ''}">${escapeHtml(value)}</div>`;
   return el;
 }
 
@@ -113,7 +113,7 @@ function fanSvg(fan, horizon) {
   let xl = '';
   fan.forEach((f) => {
     if (f.h % 21 === 0 || f.h === horizon) {
-      xl += `<text x="${X(f.h)}" y="${H - 6}" fill="var(--c-text-3)" font-size="11" text-anchor="middle">${f.h} d</text>`;
+      xl += `<text x="${X(f.h)}" y="${H - 6}" fill="var(--c-text-3)" font-size="11" text-anchor="middle">${escapeHtml(f.h)} d</text>`;
     }
   });
   return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;">
@@ -152,7 +152,7 @@ function fanSvgRealized(fan, horizon, points) {
   let xl = '';
   fan.forEach((f) => {
     if (f.h % 21 === 0 || f.h === horizon) {
-      xl += `<text x="${X(f.h)}" y="${H - 6}" fill="var(--c-text-3)" font-size="11" text-anchor="middle">${f.h} d</text>`;
+      xl += `<text x="${X(f.h)}" y="${H - 6}" fill="var(--c-text-3)" font-size="11" text-anchor="middle">${escapeHtml(f.h)} d</text>`;
     }
   });
   let realized = '';
@@ -194,7 +194,7 @@ function fanSvgQ(fan, quarters) {
   }
   let xl = '';
   fan.forEach((f) => {
-    xl += `<text x="${X(f.q)}" y="${H - 6}" fill="var(--c-text-3)" font-size="11" text-anchor="middle">Q${f.q}</text>`;
+    xl += `<text x="${X(f.q)}" y="${H - 6}" fill="var(--c-text-3)" font-size="11" text-anchor="middle">Q${escapeHtml(f.q)}</text>`;
   });
   return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;">
     ${grid}${band('p5', 'p95', 0.13)}${band('p25', 'p75', 0.28)}
@@ -303,9 +303,9 @@ export function render() {
       class: 'card',
       style: { borderLeft: '3px solid var(--c-warning, #f0a840)', marginBottom: 'var(--s-3)', fontSize: 'var(--text-sm)' },
     });
-    strip.innerHTML = `<b>Fundamental method:</b> horizon ${r.horizon_days} days rounded to <b>${r.quarters} quarters</b> of simulation · ` +
+    strip.innerHTML = `<b>Fundamental method:</b> horizon ${escapeHtml(r.horizon_days)} days rounded to <b>${escapeHtml(r.quarters)} quarters</b> of simulation · ` +
       `${Number(r.n_sims).toLocaleString('en-US')} simulations · weight covered by earnings × multiple attribution: <b>${(mt.covered_weight * 100).toFixed(1)}%</b> ` +
-      `(${mt.n_covered} of ${mt.n_members} constituents; ${mt.n_fallback} constituents valued on fallback price paths). ` +
+      `(${escapeHtml(mt.n_covered)} of ${escapeHtml(mt.n_members)} constituents; ${escapeHtml(mt.n_fallback)} constituents valued on fallback price paths). ` +
       `The window parameter only governs the fallback path; profit & PER history pools use the full history. No drawdown statistics — quarterly points too coarse.`;
     resultWrap.appendChild(strip);
 
@@ -374,11 +374,11 @@ export function render() {
       <th style="text-align:right;padding:6px 8px;">WEIGHT</th><th style="text-align:left;padding:6px 8px;">STATUS</th>
       <th style="text-align:right;padding:6px 8px;">CURRENT / MEDIAN PER</th><th style="text-align:right;padding:6px 8px;">DIV YIELD</th></tr></thead>
       <tbody>${(r.members || []).map((m) => `<tr style="border-bottom:1px solid var(--c-border);">
-        <td style="padding:6px 8px;font-weight:600;">${m.ticker}</td>
-        <td style="padding:6px 8px;">${m.sector || '-'}</td>
+        <td style="padding:6px 8px;font-weight:600;">${escapeHtml(m.ticker)}</td>
+        <td style="padding:6px 8px;">${escapeHtml(m.sector || '-')}</td>
         <td style="padding:6px 8px;text-align:right;">${(m.weight * 100).toFixed(1)}%</td>
-        <td style="padding:6px 8px;">${m.status === 'covered' ? 'Covered' : 'Fallback — ' + (m.reason || '')}${m.n_recovered ? ` · ${m.n_recovered} recovered quarters used` : ''}</td>
-        <td style="padding:6px 8px;text-align:right;">${m.per0 ? m.per0.toLocaleString('en-US') + ' / ' + m.per_median.toLocaleString('en-US') : '-'}</td>
+        <td style="padding:6px 8px;">${m.status === 'covered' ? 'Covered' : 'Fallback — ' + escapeHtml(m.reason || '')}${m.n_recovered ? ` · ${escapeHtml(m.n_recovered)} recovered quarters used` : ''}</td>
+        <td style="padding:6px 8px;text-align:right;">${escapeHtml(m.per0 ? m.per0.toLocaleString('en-US') + ' / ' + m.per_median.toLocaleString('en-US') : '-')}</td>
         <td style="padding:6px 8px;text-align:right;">${m.div_yield != null ? (m.div_yield * 100).toFixed(2) + '%' : '-'}</td></tr>`).join('')}</tbody>`;
     mc.appendChild(tbl);
     resultWrap.appendChild(mc);
@@ -404,15 +404,15 @@ export function render() {
       class: 'card',
       style: { borderLeft: '3px solid var(--c-warning, #f0a840)', marginBottom: 'var(--s-3)', fontSize: 'var(--text-sm)' },
     });
-    wl.innerHTML = `<b>Source window:</b> ${WIN_LABEL[r.window.label] || r.window.label} — ` +
-      `${Number(r.window.n_returns).toLocaleString('en-US')} daily returns, ${fmtDate(r.window.from)} to ${fmtDate(r.window.to)} · ` +
-      `${Number(r.n_sims).toLocaleString('en-US')} simulations · horizon ${r.horizon_days} trading days. Results inherit this window's regime.` +
+    wl.innerHTML = `<b>Source window:</b> ${escapeHtml(WIN_LABEL[r.window.label] || r.window.label)} — ` +
+      `${Number(r.window.n_returns).toLocaleString('en-US')} daily returns, ${escapeHtml(fmtDate(r.window.from))} to ${escapeHtml(fmtDate(r.window.to))} · ` +
+      `${Number(r.n_sims).toLocaleString('en-US')} simulations · horizon ${escapeHtml(r.horizon_days)} trading days. Results inherit this window's regime.` +
       (r.mode === 'tekanan'
         ? `<br><b>STRESS SCENARIO:</b> results below use only blocks starting on outflow days — this is an "as if the outflow regime continued" scenario, not the average state.`
         : r.mode === 'rezim'
-          ? `<br><b>Conditioned on the current flow regime:</b> results below use only blocks starting in the current flow state (${STATE_LABEL[(r.regime.current || {}).state] || '-'}).`
+          ? `<br><b>Conditioned on the current flow regime:</b> results below use only blocks starting in the current flow state (${escapeHtml(STATE_LABEL[(r.regime.current || {}).state] || '-')}).`
           : r.mode === 'ksei'
-            ? `<br><b>Conditioned on the current KSEI tertile:</b> results below use only blocks from months in the same foreign-ownership tertile as the latest snapshot (${(r.ksei && r.ksei.current) ? `${KSEI_LABEL[r.ksei.current.tertile] || r.ksei.current.tertile} (${r.ksei.current.month}, ${r.ksei.current.pct.toFixed(1)}% foreign)` : '-'}).`
+            ? `<br><b>Conditioned on the current KSEI tertile:</b> results below use only blocks from months in the same foreign-ownership tertile as the latest snapshot (${(r.ksei && r.ksei.current) ? `${escapeHtml(KSEI_LABEL[r.ksei.current.tertile] || r.ksei.current.tertile)} (${escapeHtml(r.ksei.current.month)}, ${r.ksei.current.pct.toFixed(1)}% foreign)` : '-'}).`
             : '');
     resultWrap.appendChild(wl);
 
@@ -441,11 +441,11 @@ export function render() {
       const rowHtml = (c) => {
         const name = MODE_LABEL[c.mode] + (c.state ? ` (${KSEI_LABEL[c.state] || STATE_LABEL[c.state] || c.state})` : '');
         if (c.unavailable) {
-          return `<td style="padding:6px 8px;">${name}</td><td colspan="4" style="padding:6px 8px;color:var(--c-text-3);">${c.unavailable}</td>`;
+          return `<td style="padding:6px 8px;">${escapeHtml(name)}</td><td colspan="4" style="padding:6px 8px;color:var(--c-text-3);">${escapeHtml(c.unavailable)}</td>`;
         }
         const thin = c.thin ? ' <span style="color:var(--c-warning, #f0a840);font-weight:600;">· thin data</span>' : '';
         const sel = c.mode === r.mode ? ' style="font-weight:700;"' : '';
-        return `<td style="padding:6px 8px;"${sel}>${name}${thin}</td>` +
+        return `<td style="padding:6px 8px;"${sel}>${escapeHtml(name)}${thin}</td>` +
           `<td style="padding:6px 8px;text-align:right;">${fmtProb(c.p_end_positive)}</td>` +
           `<td style="padding:6px 8px;text-align:right;">${fmtPct(c.end_ret_p50)}</td>` +
           `<td style="padding:6px 8px;text-align:right;">${fmtPct(c.end_ret_p5)}</td>` +
@@ -530,7 +530,7 @@ export function render() {
       class: 'card',
       style: { borderLeft: '3px solid var(--c-danger)', fontSize: 'var(--text-sm)' },
     });
-    box.innerHTML = `<b>The simulation could not be run.</b> ${msg}`;
+    box.innerHTML = `<b>The simulation could not be run.</b> ${escapeHtml(msg)}`;
     resultWrap.appendChild(box);
   }
 
@@ -616,10 +616,10 @@ export function render() {
           ? `Regime (${MODE_LABEL[run.params?.mode] || run.params?.mode || '-'})`
           : run.engine === 'mc3' ? 'Fundamental' : 'Level';
         tr.innerHTML = `
-          <td style="padding:5px 6px;">${run.pinned ? '📌 ' : ''}${run.name ? run.name : fmtDate((run.created_at || '').slice(0, 10))}</td>
-          <td style="padding:5px 6px;">${idxName(run.index_id)}</td>
-          <td style="padding:5px 6px;">${modeTxt}</td>
-          <td style="padding:5px 6px;">${run.params?.horizon_days ?? '-'} d</td>
+          <td style="padding:5px 6px;">${run.pinned ? '📌 ' : ''}${run.name ? escapeHtml(run.name) : escapeHtml(fmtDate((run.created_at || '').slice(0, 10)))}</td>
+          <td style="padding:5px 6px;">${escapeHtml(idxName(run.index_id))}</td>
+          <td style="padding:5px 6px;">${escapeHtml(modeTxt)}</td>
+          <td style="padding:5px 6px;">${escapeHtml(run.params?.horizon_days ?? '-')} d</td>
           <td style="padding:5px 6px;">${fmtPct(run.summary?.end_ret?.p50)}</td>`;
         tr.addEventListener('click', () => openLedgerDetail(run.id));
         tb.appendChild(tr);

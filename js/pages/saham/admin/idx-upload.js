@@ -1,5 +1,5 @@
 /* pages/admin/idx-upload.js — IDX XLSX Upload (Flutter parity) */
-import { createEl } from '../../../utils/dom.js';
+import { createEl, escapeHtml } from '../../../utils/dom.js';
 import { icons } from '../../../ui/icons.js';
 import Api from '../../../core/api.js';
 import { toast } from '../../../ui/toast.js';
@@ -94,8 +94,8 @@ export function render() {
         tile.innerHTML = `
           <div class="idx-upload__status-icon">${icons[it.icon]}</div>
           <div>
-            <div class="idx-upload__status-label">${it.label}</div>
-            <div class="idx-upload__status-value">${it.value}</div>
+            <div class="idx-upload__status-label">${escapeHtml(it.label)}</div>
+            <div class="idx-upload__status-value">${escapeHtml(it.value)}</div>
           </div>`;
         grid.appendChild(tile);
       });
@@ -145,7 +145,7 @@ export function render() {
       const fileRow = createEl('div', { class: 'idx-upload__file' }, []);
       fileRow.innerHTML = `
         <span class="idx-upload__file-icon">${icons['file-text']}</span>
-        <span class="idx-upload__file-name">${state.file.name}</span>`;
+        <span class="idx-upload__file-name">${escapeHtml(state.file.name)}</span>`;
       const clearBtn = createEl('button', { class: 'btn btn--ghost btn--sm', title: 'Remove file' }, []);
       clearBtn.innerHTML = icons['x'];
       clearBtn.addEventListener('click', () => {
@@ -231,8 +231,8 @@ export function render() {
         <span class="idx-upload__result-icon">${ok ? icons['check'] : icons['alert-circle']}</span>
         <div class="idx-upload__result-body">
           <div class="idx-upload__result-title">${ok ? 'Successful' : 'Failed'}</div>
-          ${r.message ? `<div>${r.message}</div>` : ''}
-          ${r.trade_date ? `<div class="idx-upload__result-meta">📅 Date: ${r.trade_date}</div>` : ''}
+          ${r.message ? `<div>${escapeHtml(r.message)}</div>` : ''}
+          ${r.trade_date ? `<div class="idx-upload__result-meta">📅 Date: ${escapeHtml(r.trade_date)}</div>` : ''}
           ${r.is_new !== undefined ? `<div class="idx-upload__result-meta">${r.is_new ? '✨ New data added' : 'ℹ️ Data already exists (consistent)'}</div>` : ''}
         </div>`;
       body.appendChild(box);

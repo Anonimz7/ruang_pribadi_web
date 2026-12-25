@@ -1,5 +1,5 @@
 /* pages/admin/data-monitoring.js — Pemantauan Data (admin) */
-import { createEl } from '../../../utils/dom.js';
+import { createEl, escapeHtml } from '../../../utils/dom.js';
 import { icons } from '../../../ui/icons.js';
 import Api from '../../../core/api.js';
 import { toast } from '../../../ui/toast.js';
@@ -77,8 +77,8 @@ export function render() {
     card.appendChild(createEl('div', { class: 'card__head' }, [], []));
     card.querySelector('.card__head').innerHTML = `
       <div>
-        <div class="card__title">${title}</div>
-        ${subtitle ? `<div class="card__subtitle">${subtitle}</div>` : ''}
+        <div class="card__title">${escapeHtml(title)}</div>
+        ${subtitle ? `<div class="card__subtitle">${escapeHtml(subtitle)}</div>` : ''}
       </div>
     `;
   }
@@ -92,8 +92,8 @@ export function render() {
   function kvRows(rows) {
     return rows.map(([k, v]) => `
       <div style="display:flex;justify-content:space-between;gap:var(--s-3);padding:var(--s-2) 0;border-bottom:1px solid var(--c-border);font-size:var(--text-sm);">
-        <span style="color:var(--c-text-2);">${k}</span>
-        <span style="font-weight:600;">${v}</span>
+        <span style="color:var(--c-text-2);">${escapeHtml(k)}</span>
+        <span style="font-weight:600;">${escapeHtml(v)}</span>
       </div>`).join('');
   }
 
@@ -137,8 +137,8 @@ export function render() {
         tile.innerHTML = `
           <div class="idx-upload__status-icon">${icons[it.icon]}</div>
           <div>
-            <div class="idx-upload__status-label">${it.label}</div>
-            <div class="idx-upload__status-value">${it.value}</div>
+            <div class="idx-upload__status-label">${escapeHtml(it.label)}</div>
+            <div class="idx-upload__status-value">${escapeHtml(it.value)}</div>
           </div>`;
         grid.appendChild(tile);
       });
@@ -179,7 +179,7 @@ export function render() {
         table.innerHTML = `
           <thead><tr><th>Ticker</th><th>Perusahaan</th><th>Terakhir ada</th></tr></thead>
           <tbody>${pageRows.map(m => `
-            <tr><td>${m.ticker}</td><td>${m.company_name || '—'}</td><td>${m.last_seen || '—'}</td></tr>`).join('') || `
+            <tr><td>${escapeHtml(m.ticker)}</td><td>${escapeHtml(m.company_name || '—')}</td><td>${escapeHtml(m.last_seen || '—')}</td></tr>`).join('') || `
             <tr><td colspan="3" style="color:var(--c-text-3);">Tidak ada saham yang cocok.</td></tr>`}
           </tbody>`;
         countLine.textContent = rows.length === 0

@@ -375,8 +375,8 @@ function kpiTile(label, value, change, color) {
   const chgSign = change >= 0 ? '+' : '';
   const chgColor = change >= 0 ? 'var(--c-accent)' : 'var(--c-danger)';
   return `<div style="flex:1 1 140px;min-width:140px;padding:var(--s-3);background:var(--c-surface);border:1px solid var(--c-border);border-radius:var(--radius);">
-    <div style="font-size:var(--text-xs);color:var(--c-text-3);margin-bottom:var(--s-1);">${label}</div>
-    <div style="font-size:var(--text-lg);font-weight:700;color:${color};">${value}</div>
+    <div style="font-size:var(--text-xs);color:var(--c-text-3);margin-bottom:var(--s-1);">${escapeHtml(label)}</div>
+    <div style="font-size:var(--text-lg);font-weight:700;color:${escapeHtml(color)};">${escapeHtml(value)}</div>
     ${change !== 0 ? `<div style="font-size:var(--text-xs);color:${chgColor};font-weight:500;">${chgSign}${Number(change).toFixed(1)}%</div>` : ''}
   </div>`;
 }
@@ -424,15 +424,15 @@ function buildDailyFlowSection(acc, dist, dateStr) {
   const dl = dateStr ? dateLabel(dateStr) : '-';
   const tabelPeringkatHtml = (title, rows, color) => `
     <div style="flex:1 1 0;min-width:280px;">
-      <div style="font-size:var(--text-sm);font-weight:700;margin-bottom:var(--s-2);color:${color};">${title}</div>
+      <div style="font-size:var(--text-sm);font-weight:700;margin-bottom:var(--s-2);color:${escapeHtml(color)};">${escapeHtml(title)}</div>
       <div style="overflow-x:auto;">
         <table class="table">
           <thead><tr><th>Ticker</th><th>Company</th><th style="text-align:right;">Net foreign flow</th></tr></thead>
           <tbody>
             ${rows.map(r => `<tr>
-              <td style="font-weight:600;font-size:var(--text-sm);"><a href="#/saham/stocks" style="color:var(--c-primary);" onclick="localStorage.setItem('stocks_initial_ticker','${r.ticker}')">${r.ticker}</a></td>
+              <td style="font-weight:600;font-size:var(--text-sm);"><a href="#/saham/stocks" style="color:var(--c-primary);" data-ticker="${escapeHtml(r.ticker)}">${escapeHtml(r.ticker)}</a></td>
               <td style="font-size:var(--text-sm);">${escapeHtml(r.company_name || '-')}</td>
-              <td style="font-size:var(--text-sm);text-align:right;color:${color};font-weight:600;">${formatNilaiSingkat(r.net_flow_val)}</td>
+              <td style="font-size:var(--text-sm);text-align:right;color:${escapeHtml(color)};font-weight:600;">${escapeHtml(formatNilaiSingkat(r.net_flow_val))}</td>
             </tr>`).join('')}
           </tbody>
         </table>
@@ -441,21 +441,31 @@ function buildDailyFlowSection(acc, dist, dateStr) {
   const wrap = createEl('div', { style: { marginBottom: 'var(--s-6)' } });
   wrap.innerHTML = `
     <div style="font-size:var(--text-md);font-weight:700;">Top daily net foreign flow</div>
-    <div style="font-size:var(--text-xs);color:var(--c-text-3);margin:2px 0 var(--s-3);">Top 10 stocks by net foreign flow &middot; ${dl} &middot; last 1 day</div>
+    <div style="font-size:var(--text-xs);color:var(--c-text-3);margin:2px 0 var(--s-3);">Top 10 stocks by net foreign flow &middot; ${escapeHtml(dl)} &middot; last 1 day</div>
     <div style="display:flex;gap:var(--s-4);flex-wrap:wrap;">
       ${tabelPeringkatHtml('TOP NET BUY', acc, '#00A86B')}
       ${tabelPeringkatHtml('TOP NET SELL', dist, '#D94B4B')}
     </div>`;
+  // Ticker dari API: simpan lewat dataset, bukan interpolasi ke inline onclick
+  // (escapeHtml tidak cukup di konteks JS dalam atribut).
+  wrap.querySelectorAll('a[data-ticker]').forEach(a => on(a, 'click', () => {
+    localStorage.setItem('stocks_initial_ticker', a.dataset.ticker);
+  }));
   return wrap;
 }
 
 function fmtPctFrac(v) { return v == null ? '-' : (v * 100).toFixed(1) + '%'; }
 function fmtSignedPctFrac(v) { return v == null ? '-' : (v >= 0 ? '+' : '') + (v * 100).toFixed(1) + '%'; }
 function fmtPer(v) { return v == null ? '-' : v.toFixed(1) + '×'; }
+// Chip adalah markup statis tepercaya; ditandai kunci Symbol supaya buildTable
+// meng-escape semua string lain (termasuk kode reasonLabel tak dikenal) dan
+// objek dari JSON API tidak bisa memalsukan penanda ini.
+const RAW_HTML = Symbol('rawHtml');
+const rawHtml = (html) => ({ [RAW_HTML]: html });
 function qualityChip(q) {
-  if (q === 'sehat') return '<span style="color:#00A86B;font-weight:600;">● Healthy</span>';
-  if (q === 'waspada') return '<span style="color:#E8A33D;font-weight:600;">● Caution</span>';
-  if (q === 'bermasalah') return '<span style="color:#D94B4B;font-weight:600;">● Distressed</span>';
+  if (q === 'sehat') return rawHtml('<span style="color:#00A86B;font-weight:600;">● Healthy</span>');
+  if (q === 'waspada') return rawHtml('<span style="color:#E8A33D;font-weight:600;">● Caution</span>');
+  if (q === 'bermasalah') return rawHtml('<span style="color:#D94B4B;font-weight:600;">● Distressed</span>');
   return 'not yet reported';
 }
 
@@ -465,7 +475,7 @@ function smartChip(r) {
   const color = s >= 70 ? '#00A86B' : s >= 50 ? '#E8A33D' : '#D94B4B';
   const parts = `Flow ${r.smart_flow ?? '-'} + Fundamental ${r.smart_fund ?? '-'}`;
   const cap = r.smart_capped ? ' · capped at max 39 (loss)' : '';
-  return `<span style="color:${color};font-weight:700;" title="${parts}${cap}">${s}</span>`;
+  return rawHtml(`<span style="color:${color};font-weight:700;" title="${escapeHtml(parts + cap)}">${escapeHtml(s)}</span>`);
 }
 
 function reasonLabel(code) {
@@ -479,25 +489,29 @@ function reasonLabel(code) {
 function buildTable(title, headers, rows) {
   const wrap = createEl('div', { style: { marginBottom: 'var(--s-6)' } });
   wrap.innerHTML = `
-    <div style="font-size:var(--text-md);font-weight:700;margin-bottom:var(--s-3);">${title}</div>
+    <div style="font-size:var(--text-md);font-weight:700;margin-bottom:var(--s-3);">${escapeHtml(title)}</div>
     <div style="overflow-x:auto;">
       <table class="table">
-        <thead><tr>${headers.map(h => `<th>${h}</th>`).join('')}</tr></thead>
+        <thead><tr>${headers.map(h => `<th>${escapeHtml(h)}</th>`).join('')}</tr></thead>
         <tbody>
           ${rows.map(r => `<tr>
             ${Object.values(r).map((v, i) => {
               if (i === 0 && typeof v === 'string' && v.length <= 5) {
-                return `<td style="font-weight:600;font-size:var(--text-sm);"><a href="#/saham/stocks" style="color:var(--c-primary);" onclick="localStorage.setItem('stocks_initial_ticker','${v}')">${v}</a></td>`;
+                return `<td style="font-weight:600;font-size:var(--text-sm);"><a href="#/saham/stocks" style="color:var(--c-primary);" data-ticker="${escapeHtml(v)}">${escapeHtml(v)}</a></td>`;
               }
-              if (typeof v === 'number' && Math.abs(v) >= 1e6) return `<td style="font-size:var(--text-sm);">${formatNilaiSingkat(v)}</td>`;
+              if (v && typeof v === 'object' && typeof v[RAW_HTML] === 'string') return `<td style="font-size:var(--text-sm);">${v[RAW_HTML]}</td>`;
+              if (typeof v === 'number' && Math.abs(v) >= 1e6) return `<td style="font-size:var(--text-sm);">${escapeHtml(formatNilaiSingkat(v))}</td>`;
               if (typeof v === 'number') return `<td style="font-size:var(--text-sm);">${v.toFixed(1)}</td>`;
-              return `<td style="font-size:var(--text-sm);">${v || '-'}</td>`;
+              return `<td style="font-size:var(--text-sm);">${escapeHtml(v || '-')}</td>`;
             }).join('')}
           </tr>`).join('')}
         </tbody>
       </table>
     </div>
   `;
+  wrap.querySelectorAll('a[data-ticker]').forEach(a => on(a, 'click', () => {
+    localStorage.setItem('stocks_initial_ticker', a.dataset.ticker);
+  }));
   return wrap;
 }
 

@@ -5,7 +5,7 @@
  * tabel menampilkan Rp triliun (titik desimal). TW1-2024 ditampilkan
  * apa adanya, dengan satu baris catatan di bawah tabel ringkasan.
  */
-import { createEl } from '../../utils/dom.js';
+import { createEl, escapeHtml } from '../../utils/dom.js';
 import { icons } from '../../ui/icons.js';
 import Api from '../../core/api.js';
 import { toast } from '../../ui/toast.js';
@@ -149,7 +149,7 @@ function renderHeader() {
     <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:var(--s-3);">
       <div>
         <h1 style="margin:0;">BKPM — Realisasi Investasi</h1>
-        <div style="font-size:var(--text-sm);color:var(--c-text-3);margin-top:4px;">${n ? `${n} triwulan · ${first} – ${last}` : 'Memuat…'}</div>
+        <div style="font-size:var(--text-sm);color:var(--c-text-3);margin-top:4px;">${n ? `${n} triwulan · ${escapeHtml(first)} – ${escapeHtml(last)}` : 'Memuat…'}</div>
       </div>
     </div>`;
 }
@@ -182,7 +182,7 @@ function renderPeriodSelect() {
     wrap.innerHTML = '';
     return;
   }
-  const options = (selected) => state.periods.map((p) => `<option value="${p.period}"${p.period === selected ? ' selected' : ''}>${p.period}</option>`).join('');
+  const options = (selected) => state.periods.map((p) => `<option value="${escapeHtml(p.period)}"${p.period === selected ? ' selected' : ''}>${escapeHtml(p.period)}</option>`).join('');
   wrap.innerHTML = `
     <div style="display:flex;gap:var(--s-2);align-items:center;flex-wrap:wrap;">
       <span style="font-size:var(--text-sm);color:var(--c-text-2);">Dari:</span>
@@ -246,7 +246,7 @@ function renderSummary(el) {
   const pagePeriods = state.periods.slice(start, start + SUMMARY_PAGE_SIZE);
   const rows = pagePeriods.map((p) => `
     <tr>
-      <td>${p.period}</td>
+      <td>${escapeHtml(p.period)}</td>
       ${valueCells(p, true)}
     </tr>`).join('');
   const panel = chartPanel('Total per triwulan', 'Realisasi investasi (Rp triliun)', [
@@ -304,7 +304,7 @@ function renderBreakdown(el) {
     : `<tr><th>${state.tab === 'sector' ? 'Sektor' : 'Provinsi'}</th><th style="text-align:right;">Total (Rp T)</th><th style="text-align:right;">PMA (Rp T)</th><th style="text-align:right;">PMDN (Rp T)</th></tr>`;
   const rows = state.items.map((r) => `
     <tr>
-      <td><div style="font-weight:600;">${r.key || '—'}</div></td>
+      <td><div style="font-weight:600;">${escapeHtml(r.key || '—')}</div></td>
       ${valueCells(r, !isCountry)}
     </tr>`).join('');
   const shown = state.offset + state.items.length;

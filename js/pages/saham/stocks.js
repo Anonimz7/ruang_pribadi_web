@@ -1,5 +1,5 @@
 /* pages/stocks.js — Stock Analysis (Anti-Slop, ApexCharts) */
-import { $, on, createEl } from '../../utils/dom.js';
+import { $, on, createEl, escapeHtml, safeUrl } from '../../utils/dom.js';
 import { icons } from '../../ui/icons.js';
 import Api from '../../core/api.js';
 import { toast } from '../../ui/toast.js';
@@ -25,9 +25,9 @@ function StockInfoCardRemarks(stock) {
     <span style="font-size:var(--text-sm);font-weight:700;">Sector Info</span>
     <span style="margin-left:auto;"></span>
   </div>`;
-  if (stock.sector) html += `<div style="display:flex;gap:var(--s-2);margin-bottom:var(--s-1);"><span style="width:120px;flex-shrink:0;font-size:var(--text-sm);font-weight:600;color:var(--c-text-2);">Sector</span><span style="font-size:var(--text-sm);color:var(--c-text);">${stock.sector}</span></div>`;
-  if (stock.primarySector) html += `<div style="display:flex;gap:var(--s-2);margin-bottom:var(--s-1);"><span style="width:120px;flex-shrink:0;font-size:var(--text-sm);font-weight:600;color:var(--c-text-2);">Primary Sub Sector</span><span style="font-size:var(--text-sm);color:var(--c-text);">${stock.primarySector}</span></div>`;
-  if (stock.subSector) html += `<div style="display:flex;gap:var(--s-2);margin-bottom:var(--s-1);"><span style="width:120px;flex-shrink:0;font-size:var(--text-sm);font-weight:600;color:var(--c-text-2);">Sub Sector</span><span style="font-size:var(--text-sm);color:var(--c-text);">${stock.subSector}</span></div>`;
+  if (stock.sector) html += `<div style="display:flex;gap:var(--s-2);margin-bottom:var(--s-1);"><span style="width:120px;flex-shrink:0;font-size:var(--text-sm);font-weight:600;color:var(--c-text-2);">Sector</span><span style="font-size:var(--text-sm);color:var(--c-text);">${escapeHtml(stock.sector)}</span></div>`;
+  if (stock.primarySector) html += `<div style="display:flex;gap:var(--s-2);margin-bottom:var(--s-1);"><span style="width:120px;flex-shrink:0;font-size:var(--text-sm);font-weight:600;color:var(--c-text-2);">Primary Sub Sector</span><span style="font-size:var(--text-sm);color:var(--c-text);">${escapeHtml(stock.primarySector)}</span></div>`;
+  if (stock.subSector) html += `<div style="display:flex;gap:var(--s-2);margin-bottom:var(--s-1);"><span style="width:120px;flex-shrink:0;font-size:var(--text-sm);font-weight:600;color:var(--c-text-2);">Sub Sector</span><span style="font-size:var(--text-sm);color:var(--c-text);">${escapeHtml(stock.subSector)}</span></div>`;
   if (hasRemarks) {
     html += `<div style="display:flex;gap:var(--s-2);margin-bottom:var(--s-1);"><span style="width:120px;flex-shrink:0;font-size:var(--text-sm);font-weight:600;color:var(--c-text-2);">Remarks</span><span style="font-size:var(--text-sm);color:var(--c-text);">${remarksSegmentsHtml(stock.remarksSegments, stock.remarksText)}</span></div>`;
     html += `<div style="display:flex;gap:var(--s-2);margin-bottom:var(--s-1);">
@@ -53,10 +53,10 @@ function StockInfoCardRemarks(stock) {
   if (hasCore) {
     html += `<div style="margin-top:var(--s-3);padding-top:var(--s-3);border-top:1px solid var(--c-border);">
       <div style="font-size:var(--text-xs);font-weight:600;color:var(--c-text-2);margin-bottom:var(--s-1);">Business Detail</div>
-      <p style="font-size:var(--text-sm);line-height:1.5;color:var(--c-text-2);">${businessText}</p>
+      <p style="font-size:var(--text-sm);line-height:1.5;color:var(--c-text-2);">${escapeHtml(businessText)}</p>
     </div>`;
     const query = encodeURIComponent(`What is ${stock.ticker} stock (${stock.companyName})?`);
-    html += `<a href="https://www.google.com/search?udm=50&q=${query}" target="_blank" rel="noopener" class="btn btn--secondary stocks-page__learn-btn" style="margin-top:var(--s-3);font-size:var(--text-sm);">Learn about ${stock.companyName}</a>`;
+    html += `<a href="${safeUrl(`https://www.google.com/search?udm=50&q=${query}`)}" target="_blank" rel="noopener" class="btn btn--secondary stocks-page__learn-btn" style="margin-top:var(--s-3);font-size:var(--text-sm);">Learn about ${escapeHtml(stock.companyName)}</a>`;
   }
   card.innerHTML = html;
   if (hasRemarks) wireRemarksHistory(card, stock.ticker);
@@ -125,12 +125,12 @@ function renderRemarksHistory(res, start = 0) {
     html += `
       <div class="stocks-page__remarks-history-nav">
         <button type="button" class="stocks-page__remarks-nav-btn" data-nav="prev"${start > 0 ? '' : ' disabled'}>‹ Previous</button>
-        <span class="stocks-page__remarks-nav-info">${start + 1}–${end} of ${total}</span>
+        <span class="stocks-page__remarks-nav-info">${start + 1}–${end} of ${escapeHtml(total)}</span>
         <button type="button" class="stocks-page__remarks-nav-btn" data-nav="next"${end < all.length ? '' : ' disabled'}>Next ›</button>
       </div>`;
   } else if (total > all.length) {
     // cadangan bila server membatasi jumlah item yang dikirim
-    html += `<div style="font-size:var(--text-xs);color:var(--c-text-2);margin-top:var(--s-1);">…showing ${all.length} of ${total} changes</div>`;
+    html += `<div style="font-size:var(--text-xs);color:var(--c-text-2);margin-top:var(--s-1);">…showing ${all.length} of ${escapeHtml(total)} changes</div>`;
   }
   return html;
 }
@@ -568,15 +568,15 @@ function renderSearchDropdown() {
       ? DelistedBadge({ labelDelisted: s.labelDelisted, stockStatus: s.stockStatus, statusReason: s.statusReason, small: true })
       : null;
     return `
-      <div class="stocks-page__result-item" data-ticker="${s.ticker}" style="padding:var(--s-2) var(--s-3);cursor:pointer;display:flex;align-items:center;gap:var(--s-2);border-bottom:1px solid var(--c-border);" onmouseover="this.style.background='var(--c-surface-2)'" onmouseout="this.style.background='transparent'">
+      <div class="stocks-page__result-item" data-ticker="${escapeHtml(s.ticker)}" style="padding:var(--s-2) var(--s-3);cursor:pointer;display:flex;align-items:center;gap:var(--s-2);border-bottom:1px solid var(--c-border);" onmouseover="this.style.background='var(--c-surface-2)'" onmouseout="this.style.background='transparent'">
         <span style="color:var(--c-accent);flex-shrink:0;">${icons['trending-up']}</span>
         <div style="flex:1;min-width:0;">
           <div style="display:flex;align-items:center;gap:var(--s-1);flex-wrap:wrap;">
-            <span style="font-weight:600;font-size:var(--text-sm);">${s.ticker}</span>
+            <span style="font-weight:600;font-size:var(--text-sm);">${escapeHtml(s.ticker)}</span>
             ${sectorBadge ? sectorBadge.outerHTML : ''}
             ${delistedBadge ? delistedBadge.outerHTML : ''}
           </div>
-          <div style="font-size:var(--text-xs);color:var(--c-text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${s.companyName}</div>
+          <div style="font-size:var(--text-xs);color:var(--c-text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(s.companyName)}</div>
         </div>
       </div>`;
   }).join('');
@@ -604,10 +604,10 @@ function renderCompareBar() {
   </div>`;
   if (stockState.compareTickers.length) {
     html += `<div style="display:flex;gap:var(--s-1);flex-wrap:wrap;margin-top:var(--s-2);">`;
-    html += `<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;background:${COMPARE_COLORS[0]}1A;border:1px solid ${COMPARE_COLORS[0]}66;border-radius:16px;font-size:var(--text-xs);font-weight:600;color:${COMPARE_COLORS[0]};"><span style="width:8px;height:8px;border-radius:50%;background:${COMPARE_COLORS[0]};display:inline-block;"></span>${stockState.analysis.ticker}</span>`;
+    html += `<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;background:${COMPARE_COLORS[0]}1A;border:1px solid ${COMPARE_COLORS[0]}66;border-radius:16px;font-size:var(--text-xs);font-weight:600;color:${COMPARE_COLORS[0]};"><span style="width:8px;height:8px;border-radius:50%;background:${COMPARE_COLORS[0]};display:inline-block;"></span>${escapeHtml(stockState.analysis.ticker)}</span>`;
     stockState.compareTickers.forEach((t, i) => {
       const c = COMPARE_COLORS[(i + 1) % COMPARE_COLORS.length];
-      html += `<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;background:${c}1A;border:1px solid ${c}66;border-radius:16px;font-size:var(--text-xs);font-weight:600;color:${c};"><span style="width:8px;height:8px;border-radius:50%;background:${c};display:inline-block;"></span>${t}<button class="btn btn--ghost btn--sm stocks-page__remove-compare" data-ticker="${t}" style="padding:0;width:16px;height:16px;min-width:16px;min-height:16px;color:var(--c-text-3);margin-left:2px;" aria-label="Remove ${t}">${icons['x']}</button></span>`;
+      html += `<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;background:${c}1A;border:1px solid ${c}66;border-radius:16px;font-size:var(--text-xs);font-weight:600;color:${c};"><span style="width:8px;height:8px;border-radius:50%;background:${c};display:inline-block;"></span>${escapeHtml(t)}<button class="btn btn--ghost btn--sm stocks-page__remove-compare" data-ticker="${escapeHtml(t)}" style="padding:0;width:16px;height:16px;min-width:16px;min-height:16px;color:var(--c-text-3);margin-left:2px;" aria-label="Remove ${escapeHtml(t)}">${icons['x']}</button></span>`;
     });
     html += `</div>`;
   }
@@ -661,11 +661,11 @@ function showCompareModal() {
         resultsEl.innerHTML = items.map(s => {
           const already = stockState.compareTickers.includes(s.ticker.toUpperCase());
           const sectorBadge = s.sector ? StockSectorBadge(s.sector, true) : null;
-          return `<div class="stocks-page__compare-item" data-ticker="${s.ticker}" style="padding:var(--s-2) var(--s-3);cursor:pointer;display:flex;align-items:center;gap:var(--s-2);border-bottom:1px solid var(--c-border);opacity:${already ? 0.5 : 1};pointer-events:${already ? 'none' : 'auto'};" onmouseover="this.style.background='var(--c-surface-2)'" onmouseout="this.style.background='transparent'">
+          return `<div class="stocks-page__compare-item" data-ticker="${escapeHtml(s.ticker)}" style="padding:var(--s-2) var(--s-3);cursor:pointer;display:flex;align-items:center;gap:var(--s-2);border-bottom:1px solid var(--c-border);opacity:${already ? 0.5 : 1};pointer-events:${already ? 'none' : 'auto'};" onmouseover="this.style.background='var(--c-surface-2)'" onmouseout="this.style.background='transparent'">
             <span style="color:${already ? 'var(--c-accent)' : 'var(--c-text-3)'};flex-shrink:0;">${already ? icons['check'] : icons['plus']}</span>
             <div style="flex:1;min-width:0;">
-              <div style="display:flex;align-items:center;gap:var(--s-1);flex-wrap:wrap;"><span style="font-weight:600;font-size:var(--text-sm);">${s.ticker}</span>${sectorBadge ? sectorBadge.outerHTML : ''}</div>
-              <div style="font-size:var(--text-xs);color:var(--c-text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${s.companyName}</div>
+              <div style="display:flex;align-items:center;gap:var(--s-1);flex-wrap:wrap;"><span style="font-weight:600;font-size:var(--text-sm);">${escapeHtml(s.ticker)}</span>${sectorBadge ? sectorBadge.outerHTML : ''}</div>
+              <div style="font-size:var(--text-xs);color:var(--c-text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(s.companyName)}</div>
             </div>
           </div>`;
         }).join('');
@@ -728,10 +728,10 @@ function renderAnalysis() {
     <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:var(--s-3);flex-wrap:wrap;">
       <div style="flex:1;min-width:0;">
         <div style="display:flex;align-items:center;gap:var(--s-2);flex-wrap:wrap;margin-bottom:var(--s-1);">
-          <span style="font-size:var(--text-xl);font-weight:700;">${a.ticker}</span>
+          <span style="font-size:var(--text-xl);font-weight:700;">${escapeHtml(a.ticker)}</span>
           <span id="stock-header-badge"></span>
         </div>
-        <div style="font-size:var(--text-sm);color:var(--c-text-2);">${a.companyName}</div>
+        <div style="font-size:var(--text-sm);color:var(--c-text-2);">${escapeHtml(a.companyName)}</div>
       </div>
       <div style="text-align:right;flex-shrink:0;">
         <div style="font-size:var(--text-lg);font-weight:700;">Rp ${fmtPrice(s.latestPrice)}</div>
@@ -809,8 +809,8 @@ function renderAnalysis() {
 
 function metricCard(label, value, color) {
   return `<div style="flex:1 1 100px;min-width:100px;padding:var(--s-3);background:${color}1A;border:1px solid ${color}4D;border-radius:var(--radius);text-align:center;">
-    <div style="color:${color};font-size:var(--text-md);font-weight:700;">${value}</div>
-    <div style="font-size:var(--text-xs);color:var(--c-text-3);margin-top:2px;">${label}</div>
+    <div style="color:${color};font-size:var(--text-md);font-weight:700;">${escapeHtml(value)}</div>
+    <div style="font-size:var(--text-xs);color:var(--c-text-3);margin-top:2px;">${escapeHtml(label)}</div>
   </div>`;
 }
 
@@ -885,7 +885,7 @@ function buildPositionStats(fp) {
   const rangePct = fp.range_position_pct != null ? fp.range_position_pct.toFixed(1) + '%' : '-';
   const kotakStatistikHtml = (label, value, color) => `<div style="flex:1 1 110px;min-width:110px;padding:var(--s-3);background:var(--c-surface);border:1px solid var(--c-border);border-radius:var(--radius);text-align:center;">
     <div style="color:${color};font-size:var(--text-md);font-weight:700;">${value}</div>
-    <div style="font-size:var(--text-xs);color:var(--c-text-3);margin-top:2px;">${label}</div></div>`;
+    <div style="font-size:var(--text-xs);color:var(--c-text-3);margin-top:2px;">${escapeHtml(label)}</div></div>`;
   const warnaArah = (v) => v >= 0 ? '#00A86B' : '#D94B4B';
   const netHtml = `<span style="color:${warnaArah(fp.net_30d)};">${formatNilaiSingkat(fp.net_30d)}</span> / <span style="color:${warnaArah(fp.net_90d)};">${formatNilaiSingkat(fp.net_90d)}</span>`;
   wrap.innerHTML = `
@@ -910,11 +910,11 @@ function buildOwnershipStats(fo, fa) {
   const cal = fa && fa.calibration;
   const badgeMap = { 'BERSIH': ['Flow verified by KSEI', '#00A86B'], 'BOCOR': ['Off-market movements present', '#D94B4B'], 'DATA-TIPIS': ['Thin calibration data', '#8A8F98'] };
   const bm = cal ? (badgeMap[cal.kelas] || ['Calibration: ' + cal.kelas, '#8A8F98']) : null;
-  const badge = bm ? `<span style="display:inline-block;margin-left:var(--s-2);padding:2px 8px;border:1px solid ${bm[1]};color:${bm[1]};border-radius:999px;font-size:var(--text-xs);font-weight:600;vertical-align:middle;">${bm[0]}</span>` +
-    (cal.flow_vs_delta_pct != null ? `<span style="font-size:var(--text-xs);color:var(--c-text-3);margin-left:var(--s-1);">flow captures ${cal.flow_vs_delta_pct}% of the official change</span>` : '') : '';
+  const badge = bm ? `<span style="display:inline-block;margin-left:var(--s-2);padding:2px 8px;border:1px solid ${bm[1]};color:${bm[1]};border-radius:999px;font-size:var(--text-xs);font-weight:600;vertical-align:middle;">${escapeHtml(bm[0])}</span>` +
+    (cal.flow_vs_delta_pct != null ? `<span style="font-size:var(--text-xs);color:var(--c-text-3);margin-left:var(--s-1);">flow captures ${escapeHtml(cal.flow_vs_delta_pct)}% of the official change</span>` : '') : '';
   const kotakStatistikHtml = (label, value, color) => `<div style="flex:1 1 110px;min-width:110px;padding:var(--s-3);background:var(--c-surface);border:1px solid var(--c-border);border-radius:var(--radius);text-align:center;">
     <div style="color:${color};font-size:var(--text-md);font-weight:700;">${value}</div>
-    <div style="font-size:var(--text-xs);color:var(--c-text-3);margin-top:2px;">${label}</div></div>`;
+    <div style="font-size:var(--text-xs);color:var(--c-text-3);margin-top:2px;">${escapeHtml(label)}</div></div>`;
   wrap.innerHTML = `
     <div style="font-size:var(--text-md);font-weight:700;margin-bottom:var(--s-3);">OFFICIAL FOREIGN OWNERSHIP (KSEI)${badge}</div>
     <div style="display:flex;gap:var(--s-2);flex-wrap:wrap;">
@@ -943,7 +943,7 @@ function buildByTypeSectionHtml(ft) {
   const kolom = series.map(snap => {
     const segs = GOLONGAN_ORDER.map(code => {
       const pct = (snap.foreign_pct || {})[code] || 0;
-      return pct > 0 ? `<div style="height:${pct}%;background:${GOLONGAN_COLORS[code]};" title="${snap.date} · ${GOLONGAN_LABELS[code]} ${pct.toFixed(1)}%"></div>` : '';
+      return pct > 0 ? `<div style="height:${pct}%;background:${GOLONGAN_COLORS[code]};" title="${escapeHtml(snap.date)} · ${GOLONGAN_LABELS[code]} ${pct.toFixed(1)}%"></div>` : '';
     }).join('');
     return `<div style="flex:1 1 0;min-width:3px;display:flex;flex-direction:column-reverse;height:100%;background:var(--c-surface-2);border-radius:2px;overflow:hidden;">${segs}</div>`;
   }).join('');
@@ -995,13 +995,13 @@ function buildByTypeSectionHtml(ft) {
     }
     deltaBlock = `
     <div style="font-size:var(--text-sm);font-weight:700;margin-top:var(--s-4);">Latest Foreign Group Change</div>
-    <div style="font-size:var(--text-xs);color:var(--c-text-3);margin:2px 0 var(--s-2);">${dateLabelYear(dl.from_date)} → ${dateLabelYear(dl.to_date)} · valued at the final snapshot price · Δ is the ownership change (including off-market)</div>
+    <div style="font-size:var(--text-xs);color:var(--c-text-3);margin:2px 0 var(--s-2);">${escapeHtml(dateLabelYear(dl.from_date))} → ${escapeHtml(dateLabelYear(dl.to_date))} · valued at the final snapshot price · Δ is the ownership change (including off-market)</div>
     ${baris}${rotasi}`;
   }
 
   return `
     <div style="font-size:var(--text-md);font-weight:700;">OWNERSHIP BY INVESTOR GROUP (KSEI)</div>
-    <div style="font-size:var(--text-xs);color:var(--c-text-3);margin:2px 0 var(--s-3);">Foreign ownership composition by investor group · one column per snapshot · ${dateLabelYear(first.date)} → ${dateLabelYear(last.date)}</div>
+    <div style="font-size:var(--text-xs);color:var(--c-text-3);margin:2px 0 var(--s-3);">Foreign ownership composition by investor group · one column per snapshot · ${escapeHtml(dateLabelYear(first.date))} → ${escapeHtml(dateLabelYear(last.date))}</div>
     <div style="display:flex;gap:2px;height:96px;align-items:stretch;">${kolom}</div>
     <div style="display:flex;gap:var(--s-3);flex-wrap:wrap;margin-top:var(--s-2);">${legenda}</div>
     ${grupLokal ? `<div style="font-size:var(--text-sm);color:var(--c-text-2);margin-top:var(--s-3);">Latest local composition: ${grupLokal}.</div>` : ''}
@@ -1031,7 +1031,7 @@ function buildShareHoldersSectionHtml(sh) {
   const range = snaps.length ? `${snaps[0]} → ${snaps[snaps.length - 1]}` : '';
   return `
     <div style="font-size:var(--text-md);font-weight:700;margin-bottom:2px;">Major Shareholders (≥1%)</div>
-    <div style="font-size:var(--text-xs);color:var(--c-text-3);margin-bottom:var(--s-3);">KSEI shareholder announcements · snapshot ${dateLabelYear(sh.snapshot_date)} · ${sh.holder_count} holders${range ? ` · ${snaps.length} months available (${range})` : ''}</div>
+    <div style="font-size:var(--text-xs);color:var(--c-text-3);margin-bottom:var(--s-3);">KSEI shareholder announcements · snapshot ${escapeHtml(dateLabelYear(sh.snapshot_date))} · ${escapeHtml(sh.holder_count)} holders${range ? ` · ${snaps.length} months available (${escapeHtml(range)})` : ''}</div>
     <div style="overflow-x:auto;">
       <table class="table">
         <thead><tr><th>Investor</th><th style="text-align:right;">% Owned</th><th style="text-align:right;">Shares</th><th>Local / Foreign</th><th>Classification</th><th>Controller</th></tr></thead>
@@ -1068,10 +1068,10 @@ function sparklineSvg(values, color) {
 
 function ratioCard(label, value, medianText, color, spark) {
   return `<div style="flex:1 1 100px;min-width:100px;padding:var(--s-3);background:${color}1A;border:1px solid ${color}4D;border-radius:var(--radius);text-align:center;">
-    <div style="color:${color};font-size:var(--text-md);font-weight:700;">${value}</div>
+    <div style="color:${color};font-size:var(--text-md);font-weight:700;">${escapeHtml(value)}</div>
     ${spark || ''}
-    <div style="font-size:var(--text-xs);color:var(--c-text-3);margin-top:2px;">${label}</div>
-    ${medianText ? `<div style="font-size:var(--text-xs);color:var(--c-text-2);">sector: ${medianText}</div>` : ''}
+    <div style="font-size:var(--text-xs);color:var(--c-text-3);margin-top:2px;">${escapeHtml(label)}</div>
+    ${medianText ? `<div style="font-size:var(--text-xs);color:var(--c-text-2);">sector: ${escapeHtml(medianText)}</div>` : ''}
   </div>`;
 }
 
@@ -1113,7 +1113,7 @@ function finTableHtml(fin, mode) {
       <thead><tr><th>Period</th><th>Revenue</th><th>Gross Profit</th><th>Net Profit</th><th>EPS</th></tr></thead>
       <tbody>
         ${rows.map(p => `<tr>
-          <td style="font-size:var(--text-xs);white-space:nowrap;">${finPeriodLabel(p.period_end)}${p.period_type === 'TTM' ? ' (TTM)' : ''}${p.incomplete_flag ? ' <span style="color:var(--c-text-3);">· partial</span>' : ''}${p.usd_flag ? ' <span style="color:var(--c-text-3);">· USD→IDR</span>' : ''}</td>
+          <td style="font-size:var(--text-xs);white-space:nowrap;">${escapeHtml(finPeriodLabel(p.period_end))}${p.period_type === 'TTM' ? ' (TTM)' : ''}${p.incomplete_flag ? ' <span style="color:var(--c-text-3);">· partial</span>' : ''}${p.usd_flag ? ' <span style="color:var(--c-text-3);">· USD→IDR</span>' : ''}</td>
           <td style="font-size:var(--text-xs);">${fmtMoney(p.revenue)}</td>
           <td style="font-size:var(--text-xs);">${fmtMoney(p.gross_profit)}</td>
           <td style="font-size:var(--text-xs);font-weight:600;color:${p.net_income != null && p.net_income < 0 ? 'var(--c-danger)' : 'inherit'};">${fmtMoney(p.net_income)}</td>
@@ -1139,7 +1139,7 @@ function buildFinancialSection(fin) {
 
   wrap.innerHTML = `
     <div style="font-size:var(--text-md);font-weight:700;margin-bottom:2px;">Fundamental</div>
-    <div style="font-size:var(--text-xs);color:var(--c-text-3);margin-bottom:var(--s-3);">Ratio basis: ${basisTxt} · live PER/P/B as of ${v.price_date ? dateLabel(v.price_date) : '-'} · ${medNote}</div>
+    <div style="font-size:var(--text-xs);color:var(--c-text-3);margin-bottom:var(--s-3);">Ratio basis: ${escapeHtml(basisTxt)} · live PER/P/B as of ${escapeHtml(v.price_date ? dateLabel(v.price_date) : '-')} · ${escapeHtml(medNote)}</div>
     <div style="display:flex;gap:var(--s-2);flex-wrap:wrap;margin-bottom:var(--s-2);">
       ${ratioCard('ROE', fmtFracPct(rl && rl.roe), med.roe != null ? fmtFracPct(med.roe) : '', '#00A86B', sparklineSvg(annualRoe, '#00A86B'))}
       ${ratioCard('ROA', fmtFracPct(rl && rl.roa), med.roa != null ? fmtFracPct(med.roa) : '', '#5B8FF9')}
@@ -1238,7 +1238,7 @@ function buildSummaryTable(rawData) {
             const chgColor = chg === null ? 'var(--c-text-3)' : (chg >= 0 ? 'var(--c-accent)' : 'var(--c-danger)');
             const netColor = netF >= 0 ? 'var(--c-accent)' : 'var(--c-danger)';
             return `<tr>
-              <td style="font-size:var(--text-xs);">${dateLabel(r.date)}</td>
+              <td style="font-size:var(--text-xs);">${escapeHtml(dateLabel(r.date))}</td>
               <td style="font-weight:600;font-size:var(--text-xs);">Rp ${fmtPrice(close)}</td>
               <td style="color:${chgColor};font-size:var(--text-xs);">${chgText}</td>
               <td style="color:${netColor};font-size:var(--text-xs);">${formatNilaiSingkat(netF)}</td>

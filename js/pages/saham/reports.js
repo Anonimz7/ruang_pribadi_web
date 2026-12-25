@@ -1,5 +1,5 @@
 /* pages/reports.js — Reports Generation with API integration */
-import { createEl } from '../../utils/dom.js';
+import { createEl, escapeHtml, safeUrl } from '../../utils/dom.js';
 import { icons } from '../../ui/icons.js';
 import Api from '../../core/api.js';
 import { Auth } from '../../core/auth.js';
@@ -41,16 +41,16 @@ function downloadUrl(path) {
 }
 
 function fileRowHtml(f) {
-  const name = f.filename || '-';
+  const name = escapeHtml(f.filename || '-');
   return `
     <div class="reports-page__file">
       <span class="reports-page__file-icon">${fileTypeIcon(f)}</span>
       <div class="reports-page__file-info">
         <div title="${name}">${name}</div>
-        <div>${formatSize(f)}</div>
+        <div>${escapeHtml(formatSize(f))}</div>
       </div>
-      <a href="${downloadUrl(f.path)}" class="btn btn--secondary btn--sm" title="Download" aria-label="Download ${name}">${icons['download']}</a>
-      ${Auth.isAdmin() ? `<button type="button" class="btn btn--ghost btn--sm" data-delete="${f.path}" title="Delete" aria-label="Delete ${name}" style="color:var(--c-danger);">${icons['trash']}</button>` : ''}
+      <a href="${safeUrl(downloadUrl(f.path))}" class="btn btn--secondary btn--sm" title="Download" aria-label="Download ${name}">${icons['download']}</a>
+      ${Auth.isAdmin() ? `<button type="button" class="btn btn--ghost btn--sm" data-delete="${escapeHtml(f.path)}" title="Delete" aria-label="Delete ${name}" style="color:var(--c-danger);">${icons['trash']}</button>` : ''}
     </div>
   `;
 }
@@ -123,10 +123,10 @@ export function render() {
     head.innerHTML = `
       <div class="card__title" style="display:flex;align-items:center;gap:var(--s-2);">
         <span style="color:var(--c-accent);display:inline-flex;">${titleIcon || icons['file-text']}</span>
-        <span>${title}</span>
+        <span>${escapeHtml(title)}</span>
       </div>
       <span class="reports-page__toggle-icon" role="button" tabindex="0"
-            aria-expanded="${!isCollapsed}" aria-label="${isCollapsed ? 'Show' : 'Hide'} ${title}"
+            aria-expanded="${!isCollapsed}" aria-label="${isCollapsed ? 'Show' : 'Hide'} ${escapeHtml(title)}"
             style="display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border:1px solid var(--c-border);border-radius:var(--radius);background:var(--c-surface-2);color:var(--c-text-2);">
         ${isCollapsed ? icons['chevron-right'] : icons['chevron-down']}
       </span>
@@ -177,9 +177,9 @@ export function render() {
         <span class="reports-page__last-icon">${icons['file-text']}</span>
         <div style="display:flex;flex-direction:column;gap:4px;">
           <div style="font-weight:600;font-size:var(--text-sm);color:${hasLast ? 'var(--c-accent)' : 'var(--c-text-3)'};">${hasLast ? 'Last generated' : 'No reports yet'}</div>
-          ${hasLast ? `<div style="font-size:var(--text-xs);color:var(--c-text-3);">${formatDate(state.lastReport.last_report_at)}</div>` : ''}
+          ${hasLast ? `<div style="font-size:var(--text-xs);color:var(--c-text-3);">${escapeHtml(formatDate(state.lastReport.last_report_at))}</div>` : ''}
           <div style="font-weight:600;font-size:var(--text-sm);color:${hasAuto ? 'var(--c-accent)' : 'var(--c-text-3)'};">${hasAuto ? 'Last auto-send' : 'No auto-send yet'}</div>
-          ${hasAuto ? `<div style="font-size:var(--text-xs);color:var(--c-text-3);">${formatDate(state.lastReport.last_auto_send_at)}</div>` : ''}
+          ${hasAuto ? `<div style="font-size:var(--text-xs);color:var(--c-text-3);">${escapeHtml(formatDate(state.lastReport.last_auto_send_at))}</div>` : ''}
         </div>
       </div>
       <label class="reports-page__autosend">
@@ -187,7 +187,7 @@ export function render() {
           <span class="reports-page__autosend-title">Auto-send reports</span>
           <span class="reports-page__autosend-sub">Send reports automatically every 24 hours</span>
         </span>
-        <span class="toggle ${state.autoSend ? 'toggle--on' : ''}" id="auto-send-toggle" role="switch" aria-checked="${state.autoSend}" aria-label="Auto-send"></span>
+        <span class="toggle ${state.autoSend ? 'toggle--on' : ''}" id="auto-send-toggle" role="switch" aria-checked="${!!state.autoSend}" aria-label="Auto-send"></span>
       </label>
       ${hourSel}
     `;
@@ -238,19 +238,19 @@ export function render() {
     const total = state.generated.total || 0;
 
     if (!cats.length) {
-      body.innerHTML = `<p style="color:var(--c-text-3);font-size:var(--text-sm);">${total ? total + ' articles collected, no reports.' : 'No new articles in this period.'}</p>`;
+      body.innerHTML = `<p style="color:var(--c-text-3);font-size:var(--text-sm);">${total ? escapeHtml(total) + ' articles collected, no reports.' : 'No new articles in this period.'}</p>`;
     } else {
       body.innerHTML = `
         <div class="reports-page__result-head">
           <span style="color:var(--c-accent);">${icons['newspaper']}</span>
-          <span>${total} articles collected</span>
+          <span>${escapeHtml(total)} articles collected</span>
         </div>
       `;
       cats.forEach(cat => {
         body.innerHTML += `
           <div class="reports-page__category">
-            <div style="font-weight:700;font-size:var(--text-sm);">${cat.label || ''}</div>
-            ${cat.description ? `<div style="font-size:var(--text-xs);color:var(--c-text-3);margin:var(--s-1) 0 var(--s-2);">${cat.description}</div>` : ''}
+            <div style="font-weight:700;font-size:var(--text-sm);">${escapeHtml(cat.label || '')}</div>
+            ${cat.description ? `<div style="font-size:var(--text-xs);color:var(--c-text-3);margin:var(--s-1) 0 var(--s-2);">${escapeHtml(cat.description)}</div>` : ''}
             ${(cat.files || []).map(fileRowHtml).join('')}
           </div>
         `;
@@ -272,7 +272,7 @@ export function render() {
           <div class="reports-page__group">
             <div class="reports-page__group-head">
               <span style="color:var(--c-accent);">${icons['file-text']}</span>
-              <span>${g.date}</span>
+              <span>${escapeHtml(g.date)}</span>
               <span class="reports-page__group-count">${files.length} file${files.length === 1 ? '' : 's'}</span>
             </div>
             ${files.map(fileRowHtml).join('')}
@@ -296,7 +296,7 @@ export function render() {
           <div class="reports-page__group">
             <div class="reports-page__group-head">
               <span style="color:var(--c-accent);">${icons['file-text']}</span>
-              <span>${g.date}</span>
+              <span>${escapeHtml(g.date)}</span>
               <span class="reports-page__group-count">${files.length} file${files.length === 1 ? '' : 's'}</span>
             </div>
             ${files.map(fileRowHtml).join('')}
@@ -409,7 +409,7 @@ export function render() {
       renderHistory();
       renderAutoHistory();
     } catch (e) {
-      historyCard.innerHTML = '<div class="empty" style="padding:var(--s-4);color:var(--c-danger);"><p>Failed to load history: ' + (e.message || e) + '</p></div>';
+      historyCard.innerHTML = '<div class="empty" style="padding:var(--s-4);color:var(--c-danger);"><p>Failed to load history: ' + escapeHtml(e.message || e) + '</p></div>';
       autoCard.innerHTML = '';
     }
   }

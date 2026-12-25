@@ -2,7 +2,7 @@
  * kumulatif, kepemilikan resmi KSEI, bedah nilai asing, dan bedah golongan
  * investor. Halaman ini menampung seksi KSEI yang sebelumnya menumpuk di
  * market.js (dipindah 2026-10-21, RENCANA_BEDAH_GOLONGAN §8). */
-import { on, createEl } from '../../utils/dom.js';
+import { on, createEl, escapeHtml } from '../../utils/dom.js';
 import { icons } from '../../ui/icons.js';
 import Api from '../../core/api.js';
 import { toast } from '../../ui/toast.js';
@@ -114,13 +114,13 @@ function renderPage() {
 
   // ── Posisi Asing Kumulatif (insight jangka panjang, jendela tetap server-side) ──
   if (fp && fp.series && fp.series.length) {
-    el.appendChild(chartPanel('Cumulative Market Foreign Position', `Cumulative net foreign since ${dateLabelYear(fp.data_start)} · per point = ${fp.bucket_days}-day accumulation`, [{ label: 'Position', color: '#0EA5A4' }], 230));
+    el.appendChild(chartPanel('Cumulative Market Foreign Position', `Cumulative net foreign since ${escapeHtml(dateLabelYear(fp.data_start))} · per point = ${fp.bucket_days}-day accumulation`, [{ label: 'Position', color: '#0EA5A4' }], 230));
     el.appendChild(buildForeignPositionSection(fp));
   }
 
   // ── Kepemilikan Asing resmi KSEI (absolut, snapshot bulanan) ──
   if (fo && fo.series && fo.series.length) {
-    el.appendChild(chartPanel('Market Foreign Ownership (KSEI)', `Official KSEI foreign ownership value since ${dateLabelYear(fo.data_start)} · monthly snapshots`, [{ label: 'Foreign value', color: '#E8A33D' }], 230));
+    el.appendChild(chartPanel('Market Foreign Ownership (KSEI)', `Official KSEI foreign ownership value since ${escapeHtml(dateLabelYear(fo.data_start))} · monthly snapshots`, [{ label: 'Foreign value', color: '#E8A33D' }], 230));
     el.appendChild(buildMarketOwnershipSection(fo));
   }
 
@@ -183,9 +183,9 @@ function buildForeignPositionSection(fp) {
     : 'inherit';
   const selKpiHtml = (label, value, sub, color) => `
     <div style="flex:1 1 140px;min-width:140px;padding:var(--s-3);background:var(--c-surface);border:1px solid var(--c-border);border-radius:var(--radius);">
-      <div style="font-size:var(--text-xs);color:var(--c-text-3);margin-bottom:var(--s-1);">${label}</div>
+      <div style="font-size:var(--text-xs);color:var(--c-text-3);margin-bottom:var(--s-1);">${escapeHtml(label)}</div>
       <div style="font-size:var(--text-lg);font-weight:700;color:${color || 'inherit'};">${value}</div>
-      ${sub ? `<div style="font-size:var(--text-xs);color:var(--c-text-3);margin-top:2px;">${sub}</div>` : ''}
+      ${sub ? `<div style="font-size:var(--text-xs);color:var(--c-text-3);margin-top:2px;">${escapeHtml(sub)}</div>` : ''}
     </div>`;
   const warnaArah = (v) => v >= 0 ? '#00A86B' : '#D94B4B';
   const netHtml = `<span style="color:${warnaArah(fp.net_30d)};">${formatNilaiSingkat(fp.net_30d)}</span> / <span style="color:${warnaArah(fp.net_90d)};">${formatNilaiSingkat(fp.net_90d)}</span>`;
@@ -246,10 +246,10 @@ function fillDecomposition(wrap) {
   const batangNilaiHtml = (label, sub, value, maxAbs, color, valColor, disp) => {
     const w = !value ? 0 : Math.max(2, Math.abs(value) / maxAbs * 100);
     return `<div style="display:grid;grid-template-columns:180px 1fr 100px;align-items:center;gap:var(--s-3);margin:var(--s-2) 0;">
-      <div><div style="font-size:var(--text-sm);font-weight:600;">${label}</div>
-      <div style="font-size:var(--text-xs);color:var(--c-text-3);">${sub}</div></div>
+      <div><div style="font-size:var(--text-sm);font-weight:600;">${escapeHtml(label)}</div>
+      <div style="font-size:var(--text-xs);color:var(--c-text-3);">${escapeHtml(sub)}</div></div>
       <div style="height:20px;background:var(--c-surface-2);border-radius:4px;overflow:hidden;"><div style="height:100%;width:${w}%;background:${color};border-radius:4px;"></div></div>
-      <div style="font-size:var(--text-sm);font-weight:700;text-align:right;color:${valColor || warnaArah(value)};">${disp || formatBertanda(value)}</div>
+      <div style="font-size:var(--text-sm);font-weight:700;text-align:right;color:${valColor || warnaArah(value)};">${escapeHtml(disp || formatBertanda(value))}</div>
     </div>`;
   };
   const chips = DEC_MODES.map(([m, lbl]) => {
@@ -258,7 +258,7 @@ function fillDecomposition(wrap) {
   }).join('');
   const maxEff = Math.max(Math.abs(d.effect_price), Math.abs(d.effect_shares), Math.abs(d.effect_events), 1);
   const evTags = (d.events || []).map(e =>
-    `<span style="display:inline-block;background:var(--c-surface-2);border:1px solid var(--c-border);border-radius:6px;padding:2px 8px;margin:2px 3px 0 0;font-size:var(--text-xs);"><b>${e.ticker}</b> ${formatBertanda(e.delta_value)} · shares ${e.total_change_pct >= 0 ? '+' : ''}${e.total_change_pct.toFixed(0)}%</span>`
+    `<span style="display:inline-block;background:var(--c-surface-2);border:1px solid var(--c-border);border-radius:6px;padding:2px 8px;margin:2px 3px 0 0;font-size:var(--text-xs);"><b>${escapeHtml(e.ticker)}</b> ${formatBertanda(e.delta_value)} · shares ${e.total_change_pct >= 0 ? '+' : ''}${e.total_change_pct.toFixed(0)}%</span>`
   ).join('');
   const recon = d.effect_price + d.effect_shares + d.effect_events;
 
@@ -266,13 +266,13 @@ function fillDecomposition(wrap) {
   const maxGross = Math.max(g.buy || 0, g.sell || 0, 1);
   const ratioPct = g.buy_sell_ratio != null ? Math.round(g.buy_sell_ratio * 100) + '%' : '-';
   const concPct = g.top5_concentration != null ? Math.round(g.top5_concentration * 100) + '%' : '-';
-  const topSell = (g.top_net_sellers || []).map(x => x.ticker).join(', ') || '-';
+  const topSell = (g.top_net_sellers || []).map(x => escapeHtml(x.ticker)).join(', ') || '-';
 
   wrap.innerHTML = `
   <div style="background:var(--c-surface);border:1px solid var(--c-border);border-radius:var(--radius);padding:var(--s-4);margin-bottom:var(--s-4);">
     <div style="font-size:var(--text-md);font-weight:700;">● Foreign Value Change Breakdown</div>
     <div style="display:flex;gap:var(--s-2);flex-wrap:wrap;margin:var(--s-3) 0 var(--s-2);">${chips}</div>
-    <div style="font-size:var(--text-xs);color:var(--c-text-3);margin-bottom:var(--s-3);">${dateLabelYear(d.from_date)} → ${dateLabelYear(d.to_date)} · ${d.emiten_analyzed} issuers analyzed · ${d.emiten_events} corporate-action issuers separated</div>
+    <div style="font-size:var(--text-xs);color:var(--c-text-3);margin-bottom:var(--s-3);">${escapeHtml(dateLabelYear(d.from_date))} → ${escapeHtml(dateLabelYear(d.to_date))} · ${d.emiten_analyzed} issuers analyzed · ${d.emiten_events} corporate-action issuers separated</div>
     <div style="display:flex;align-items:baseline;gap:var(--s-3);flex-wrap:wrap;background:var(--c-warn-bg);border:1px solid var(--c-border);border-radius:var(--radius);padding:var(--s-3);margin-bottom:var(--s-3);">
       <span style="font-size:var(--text-sm);">Starting value <b>Rp ${formatNilaiSingkat(d.value_start)}</b></span><span>→</span>
       <span style="font-size:var(--text-sm);">Ending value <b>Rp ${formatNilaiSingkat(d.value_end)}</b></span>
@@ -291,12 +291,12 @@ function fillDecomposition(wrap) {
   </div>
   <div style="background:var(--c-surface);border:1px solid var(--c-border);border-radius:var(--radius);padding:var(--s-4);">
     <div style="font-size:var(--text-md);font-weight:700;">● Gross Foreign Flows — Rotation or Exit?</div>
-    <div style="font-size:var(--text-xs);color:var(--c-text-3);margin:var(--s-2) 0 var(--s-3);">Total foreign transactions in the regular market over the same period (${dateLabelYear(d.from_date)} – ${dateLabelYear(d.to_date)})</div>
+    <div style="font-size:var(--text-xs);color:var(--c-text-3);margin:var(--s-2) 0 var(--s-3);">Total foreign transactions in the regular market over the same period (${escapeHtml(dateLabelYear(d.from_date))} – ${escapeHtml(dateLabelYear(d.to_date))})</div>
     ${batangNilaiHtml('Total Foreign Buying', 'accumulated in the regular market', g.buy, maxGross, '#00A86B', '#00A86B')}
     ${batangNilaiHtml('Total Foreign Selling', 'distributed in the regular market', g.sell, maxGross, '#D94B4B', '#D94B4B', formatNilaiSingkat(g.sell))}
     ${batangNilaiHtml('Net', 'buy minus sell', g.net, maxGross, g.net < 0 ? '#E88A8A' : '#00A86B')}
     <div style="background:var(--c-info-bg);border:1px solid var(--c-border);border-radius:var(--radius);padding:var(--s-3);margin-top:var(--s-3);">
-      <div style="font-size:var(--text-sm);font-weight:700;color:var(--c-primary);">🧭 Pattern reading: ${PATTERN_LABEL[g.pattern] || g.pattern || '-'}</div>
+      <div style="font-size:var(--text-sm);font-weight:700;color:var(--c-primary);">🧭 Pattern reading: ${escapeHtml(PATTERN_LABEL[g.pattern] || g.pattern || '-')}</div>
       <div style="font-size:var(--text-sm);color:var(--c-text-2);line-height:1.55;margin-top:2px;">${DEC_PATTERN_INFO[g.pattern] || ''} Buying ran at ${ratioPct} of sell value; the 5 largest issuers contributed ${concPct} of net selling (${topSell}).</div>
     </div>
     <div style="margin-top:var(--s-2);font-size:var(--text-xs);color:var(--c-text-3);">The Rp figures on this card and the breakdown card use the same window but different sources (daily flows vs KSEI snapshots), so net flow need not match the shares effect exactly.</div>
@@ -335,8 +335,8 @@ function fillDecomposition(wrap) {
         const totAbs = causes.reduce((s, c) => s + Math.abs(c.val), 0) || 1;
         const segs = causes.map(c => `<div style="background:${c.color};width:${(Math.abs(c.val) / totAbs * 100).toFixed(1)}%;"></div>`).join('');
         const legend = causes.map(c => `<span><span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${c.color};margin-right:6px;"></span>${c.label} <b>${formatBertanda(c.val)}</b></span>`).join('');
-        const inTxt = (gp.top_off_market_in || []).map(r => `${r.ticker} ${formatBertanda(r.value)}`).join(' · ');
-        const outTxt = (gp.top_off_market_out || []).map(r => `${r.ticker} ${formatBertanda(r.value)}`).join(' · ');
+        const inTxt = (gp.top_off_market_in || []).map(r => `${escapeHtml(r.ticker)} ${formatBertanda(r.value)}`).join(' · ');
+        const outTxt = (gp.top_off_market_out || []).map(r => `${escapeHtml(r.ticker)} ${formatBertanda(r.value)}`).join(' · ');
         const namesLine = (inTxt || outTxt) ? `<div style="font-size:var(--text-sm);color:var(--c-text-2);margin-top:var(--s-2);">Largest off-market — ${inTxt ? `in: <span style="color:#2FBF71;font-weight:600;">${inTxt}</span>` : ''}${inTxt && outTxt ? ' &nbsp;|&nbsp; ' : ''}${outTxt ? `out: <span style="color:#E5484D;font-weight:600;">${outTxt}</span>` : ''}</div>` : '';
         const otherNotes = sorted.slice(1).map(c => c.note).join(' · ');
         gapBlock = `
@@ -362,7 +362,7 @@ function fillDecomposition(wrap) {
     </div>
     ${gapBlock}
     <div style="font-size:var(--text-sm);color:var(--c-text-2);line-height:1.6;margin-top:var(--s-2);">
-      Conclusion for this period: foreign value changed <b>${formatBertanda(d.delta)}</b> — mainly through the price effect (<b>${formatBertanda(d.effect_price)}</b>) — with a <b>${g.pattern || '-'}</b> flow pattern.
+      Conclusion for this period: foreign value changed <b>${formatBertanda(d.delta)}</b> — mainly through the price effect (<b>${formatBertanda(d.effect_price)}</b>) — with a <b>${escapeHtml(g.pattern || '-')}</b> flow pattern.
     </div>
   </div>`;
   })()}`;
@@ -387,9 +387,9 @@ function buildMarketOwnershipSection(fo) {
   const deltaHtml = `<span style="color:${warnaArah(fo.change_3m_value)};">${formatBertanda(fo.change_3m_value)}</span> / <span style="color:${warnaArah(fo.change_12m_value)};">${formatBertanda(fo.change_12m_value)}</span>`;
   const selKpiHtml = (label, value, sub, color) => `
     <div style="flex:1 1 140px;min-width:140px;padding:var(--s-3);background:var(--c-surface);border:1px solid var(--c-border);border-radius:var(--radius);">
-      <div style="font-size:var(--text-xs);color:var(--c-text-3);margin-bottom:var(--s-1);">${label}</div>
+      <div style="font-size:var(--text-xs);color:var(--c-text-3);margin-bottom:var(--s-1);">${escapeHtml(label)}</div>
       <div style="font-size:var(--text-lg);font-weight:700;color:${color || 'inherit'};">${value}</div>
-      ${sub ? `<div style="font-size:var(--text-xs);color:var(--c-text-3);margin-top:2px;">${sub}</div>` : ''}
+      ${sub ? `<div style="font-size:var(--text-xs);color:var(--c-text-3);margin-top:2px;">${escapeHtml(sub)}</div>` : ''}
     </div>`;
   const wrap = createEl('div', { style: { marginBottom: 'var(--s-6)' } });
   wrap.innerHTML = `
@@ -426,8 +426,8 @@ function buildStructureSectionHtml(res) {
 
   const tileHtml = (label, value, color) => `
     <div style="flex:1 1 140px;min-width:140px;padding:var(--s-3);background:var(--c-surface);border:1px solid var(--c-border);border-radius:var(--radius);">
-      <div style="font-size:var(--text-xs);color:var(--c-text-3);margin-bottom:var(--s-1);">${label}</div>
-      <div style="font-size:var(--text-lg);font-weight:700;color:${color || 'inherit'};">${value}</div>
+      <div style="font-size:var(--text-xs);color:var(--c-text-3);margin-bottom:var(--s-1);">${escapeHtml(label)}</div>
+      <div style="font-size:var(--text-lg);font-weight:700;color:${color || 'inherit'};">${escapeHtml(value)}</div>
     </div>`;
   const tiles = `
     <div style="display:flex;gap:var(--s-2);flex-wrap:wrap;margin-bottom:var(--s-3);">
@@ -439,22 +439,22 @@ function buildStructureSectionHtml(res) {
     const segs = STRUCTURE_STACK_ORDER.map(key => {
       const pct = g(snap, key);
       const color = STRUCTURE_GROUP_INFO.find(([k]) => k === key)[2];
-      return pct > 0 ? `<div style="height:${pct}%;background:${color};" title="${snap.date}"></div>` : '';
+      return pct > 0 ? `<div style="height:${pct}%;background:${color};" title="${escapeHtml(snap.date)}"></div>` : '';
     }).join('');
     return `<div style="flex:1 1 0;min-width:3px;display:flex;flex-direction:column-reverse;height:100%;background:var(--c-surface-2);border-radius:2px;overflow:hidden;">${segs}</div>`;
   }).join('');
   const legenda = STRUCTURE_GROUP_INFO.map(([key, label, color]) =>
-    `<span style="font-size:var(--text-xs);color:var(--c-text-2);"><span style="display:inline-block;width:9px;height:9px;border-radius:3px;background:${color};margin-right:5px;"></span>${label} ${g(cur, key).toFixed(1)}%</span>`).join('');
+    `<span style="font-size:var(--text-xs);color:var(--c-text-2);"><span style="display:inline-block;width:9px;height:9px;border-radius:3px;background:${color};margin-right:5px;"></span>${escapeHtml(label)} ${g(cur, key).toFixed(1)}%</span>`).join('');
 
   const rNow = g(cur, 'retail');
   const rStart = g(start, 'retail');
   const rNaik = rNow >= rStart;
   const rp = res.retail_peak || {};
-  const termometer = `Retail thermometer: local individual investor ownership is now <b>${formatNilaiSingkat(gv(cur, 'retail'))}</b> (${rNow.toFixed(1)}% of capitalization), ${rNaik ? 'up' : 'down'} from ${rStart.toFixed(1)}% on ${dateLabelYear(start.date)} — the retail share ${rNaik ? 'grew' : 'shrank'} within the market structure. Highest retail value ${formatNilaiSingkat(rp.value)} on ${dateLabelYear(rp.date)}.`;
+  const termometer = `Retail thermometer: local individual investor ownership is now <b>${formatNilaiSingkat(gv(cur, 'retail'))}</b> (${rNow.toFixed(1)}% of capitalization), ${rNaik ? 'up' : 'down'} from ${rStart.toFixed(1)}% on ${escapeHtml(dateLabelYear(start.date))} — the retail share ${rNaik ? 'grew' : 'shrank'} within the market structure. Highest retail value ${formatNilaiSingkat(rp.value)} on ${escapeHtml(dateLabelYear(rp.date))}.`;
 
   return `<div style="background:var(--c-surface);border:1px solid var(--c-border);border-radius:var(--radius);padding:var(--s-4);margin-bottom:var(--s-4);">
     <div style="font-size:var(--text-md);font-weight:700;">● Market Ownership Structure</div>
-    <div style="font-size:var(--text-xs);color:var(--c-text-3);margin:var(--s-2) 0 var(--s-3);">Market-capitalization share per owner group · from KSEI snapshots (including illiquid issuers) · ${dateLabelYear(res.data_start)} → ${dateLabelYear(res.data_end)} · one column per snapshot</div>
+    <div style="font-size:var(--text-xs);color:var(--c-text-3);margin:var(--s-2) 0 var(--s-3);">Market-capitalization share per owner group · from KSEI snapshots (including illiquid issuers) · ${escapeHtml(dateLabelYear(res.data_start))} → ${escapeHtml(dateLabelYear(res.data_end))} · one column per snapshot</div>
     ${tiles}
     <div style="display:flex;gap:2px;height:110px;align-items:stretch;">${kolom}</div>
     <div style="display:flex;gap:var(--s-3);flex-wrap:wrap;margin-top:var(--s-2);">${legenda}</div>
@@ -492,10 +492,10 @@ function barisGolonganHtml(label, sub, value, maxAbs, color) {
   const arah = value < 0 ? '#D94B4B' : value > 0 ? '#00A86B' : 'inherit';
   const w = !value ? 0 : Math.max(2, Math.abs(value) / maxAbs * 100);
   return `<div style="display:grid;grid-template-columns:180px 1fr 100px;align-items:center;gap:var(--s-3);margin:var(--s-2) 0;">
-    <div><div style="font-size:var(--text-sm);font-weight:600;">${label}</div>
-    <div style="font-size:var(--text-xs);color:var(--c-text-3);">${sub}</div></div>
+    <div><div style="font-size:var(--text-sm);font-weight:600;">${escapeHtml(label)}</div>
+    <div style="font-size:var(--text-xs);color:var(--c-text-3);">${escapeHtml(sub)}</div></div>
     <div style="height:20px;background:var(--c-surface-2);border-radius:4px;overflow:hidden;"><div style="height:100%;width:${w}%;background:${color};border-radius:4px;"></div></div>
-    <div style="font-size:var(--text-sm);font-weight:700;text-align:right;color:${arah};">${formatBertanda(value)}</div>
+    <div style="font-size:var(--text-sm);font-weight:700;text-align:right;color:${arah};">${escapeHtml(formatBertanda(value))}</div>
   </div>`;
 }
 
@@ -517,8 +517,8 @@ function buildByTypeHtml(res) {
       const beli = (mv.buyers || [])[0];
       const jual = (mv.sellers || [])[0];
       const movers = [
-        beli ? `top buyer: <b>${beli.ticker}</b> ${formatBertanda(beli.effect)}` : '',
-        jual ? `top seller: <b>${jual.ticker}</b> ${formatBertanda(jual.effect)}` : '',
+        beli ? `top buyer: <b>${escapeHtml(beli.ticker)}</b> ${formatBertanda(beli.effect)}` : '',
+        jual ? `top seller: <b>${escapeHtml(jual.ticker)}</b> ${formatBertanda(jual.effect)}` : '',
       ].filter(Boolean).join(' · ');
       return `<div style="padding:var(--s-2) 0;border-bottom:1px dashed var(--c-border);">
         <div style="display:flex;justify-content:space-between;gap:var(--s-3);flex-wrap:wrap;">
@@ -530,7 +530,7 @@ function buildByTypeHtml(res) {
     }).join('');
   return `<div style="background:var(--c-surface);border:1px solid var(--c-border);border-radius:var(--radius);padding:var(--s-4);margin-bottom:var(--s-4);">
     <div style="font-size:var(--text-md);font-weight:700;">● Foreign Group Breakdown — Who Sold, Who Held</div>
-    <div style="font-size:var(--text-xs);color:var(--c-text-3);margin:var(--s-2) 0 var(--s-3);">Share change per foreign investor group (KSEI) · ${dateLabelYear(res.from_date)} → ${dateLabelYear(res.to_date)} · ${res.emiten_analyzed} issuers analyzed · ${res.emiten_events} corporate-action issuers separated · window follows the mode chips on the Breakdown card above</div>
+    <div style="font-size:var(--text-xs);color:var(--c-text-3);margin:var(--s-2) 0 var(--s-3);">Share change per foreign investor group (KSEI) · ${escapeHtml(dateLabelYear(res.from_date))} → ${escapeHtml(dateLabelYear(res.to_date))} · ${res.emiten_analyzed} issuers analyzed · ${res.emiten_events} corporate-action issuers separated · window follows the mode chips on the Breakdown card above</div>
     <div style="font-size:var(--text-sm);color:var(--c-text-2);line-height:1.55;">The <b>sticky</b> group (pension funds, insurance, foundations) now holds <b>${(res.sticky_pct_end || 0).toFixed(1)}%</b> of foreign value, ${naik ? 'up' : 'down'} from ${(res.sticky_pct_start || 0).toFixed(1)}% at the window start — the most patient money ${naik ? 'held and grew its share' : 'shrank along in share'}.</div>
     <div style="margin-top:var(--s-2);">${bars}</div>
     <div style="font-size:var(--text-sm);color:var(--c-text-2);line-height:1.55;">From the Others bucket (${formatBertanda(lainEff)}), the Others group (OT) itself contributed ${formatBertanda(otEff)} — this bucket covers nominee and omnibus accounts, so it is not a single investor type.</div>

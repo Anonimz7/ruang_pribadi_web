@@ -1,5 +1,5 @@
 /* pages/admin/proxies.js — Proxy Scraper Settings (Flutter parity: 3 tabs) */
-import { createEl } from '../../../utils/dom.js';
+import { createEl, escapeHtml } from '../../../utils/dom.js';
 import { icons } from '../../../ui/icons.js';
 import Api from '../../../core/api.js';
 import { toast } from '../../../ui/toast.js';
@@ -303,8 +303,8 @@ export function render() {
         });
         row.innerHTML = `
           <span style="display:inline-flex;flex-shrink:0;color:${ok ? 'var(--c-success)' : 'var(--c-danger)'};">${ok ? icons['check'] : icons['alert-circle']}</span>
-          <span class="admin-proxies__proxy">${item.proxy}</span>
-          <span class="admin-proxies__latency" style="color:${ok ? 'var(--c-success)' : 'var(--c-danger)'};">${ok ? (item.latency_ms != null ? formatLatency(item.latency_ms) : 'Active') : 'Failed'}</span>
+          <span class="admin-proxies__proxy">${escapeHtml(item.proxy)}</span>
+          <span class="admin-proxies__latency" style="color:${ok ? 'var(--c-success)' : 'var(--c-danger)'};">${escapeHtml(ok ? (item.latency_ms != null ? formatLatency(item.latency_ms) : 'Active') : 'Failed')}</span>
         `;
         resultWrap.appendChild(row);
       });
