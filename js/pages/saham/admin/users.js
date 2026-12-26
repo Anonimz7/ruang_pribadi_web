@@ -21,7 +21,11 @@ export function render() {
     loading: true,
     searchTerm: '',
     searchDebounce: null,
+    epoch: 0,
+    loadEpoch: 0,
   };
+  const openModals = new Set();
+  const trackModal = (m) => { if (m) openModals.add(m); return m; };
 
   const container = createEl('div', { class: 'admin-users' }, []);
 
@@ -69,14 +73,19 @@ export function render() {
 
   // ---- Users list ----
   async function loadUsers() {
+    const epoch = ++state.loadEpoch;
+    const pageEpoch = state.epoch;
+    const stale = () => epoch !== state.loadEpoch || pageEpoch !== state.epoch;
     state.loading = true;
     renderSkeletonRows(tableWrap, { height: '56px' });
 
     try {
       const params = state.searchTerm ? { q: state.searchTerm } : undefined;
       const data = await Api.get('/admin/users', params);
+      if (stale()) return;
       state.users = Array.isArray(data) ? data : [];
     } catch (e) {
+      if (stale()) return;
       state.users = [];
       toast('Failed to load users: ' + (e.message || e), { type: 'error' });
     }
@@ -186,7 +195,7 @@ export function render() {
       </div>
     `;
 
-    const modal = createModal({ title: 'Create New User', content: form, width: '420px' });
+    const modal = trackModal(createModal({ title: 'Create New User', content: form, width: '420px' }));
     form.querySelector('#cancel').addEventListener('click', () => modal.close());
 
     form.addEventListener('submit', async (e) => {
@@ -197,26 +206,34 @@ export function render() {
         password: fd.get('password'),
         tier: fd.get('tier'),
       };
+      const pageEpoch = state.epoch;
       try {
         await Api.post('/admin/users', data);
+        if (pageEpoch !== state.epoch) return;
         toast(`User ${data.username} created successfully`, { type: 'success' });
         modal.close();
         loadUsers();
       } catch (err) {
+        if (pageEpoch !== state.epoch) return;
         toast('Error: ' + (err.message || err), { type: 'error' });
       }
     });
   }
 
   // ---- Edit modal (tier saja) ----
+  let editEpoch = 0;
   async function openEditModal(userId) {
+    const epoch = ++editEpoch;
+    const pageEpoch = state.epoch;
     let user;
     try {
       user = await Api.get(`/admin/users/${userId}`);
     } catch (e) {
+      if (epoch !== editEpoch || pageEpoch !== state.epoch) return;
       toast('Failed to load user: ' + (e.message || e), { type: 'error' });
       return;
     }
+    if (epoch !== editEpoch || pageEpoch !== state.epoch) return;
 
     const isMain = user.username === MAIN_ADMIN;
     const tierVal = user.tier || 'guest';
@@ -243,24 +260,27 @@ export function render() {
       </div>
     `;
 
-    const modal = createModal({
+    const modal = trackModal(createModal({
       title: `Edit User: ${user.username}`, // judul modal dirender via textContent (A5 PR1), tanpa escape agar tidak double-escape
       content: form,
       width: '420px',
-    });
+    }));
     form.querySelector('#cancel').addEventListener('click', () => modal.close());
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
+      const pageEpoch = state.epoch;
       try {
         const tier = form.querySelector('#edit-tier').value;
         if (tier !== user.tier) {
           await Api.put(`/admin/users/${userId}/tier`, { tier });
         }
+        if (pageEpoch !== state.epoch) return;
         toast('User updated successfully', { type: 'success' });
         modal.close();
         loadUsers();
       } catch (err) {
+        if (pageEpoch !== state.epoch) return;
         toast('Error: ' + (err.message || err), { type: 'error' });
       }
     });
@@ -273,19 +293,22 @@ export function render() {
       [`Are you sure you want to delete user "${user.username}"? This action cannot be undone.`]));
 
     const footer = createEl('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 'var(--s-2)', marginTop: 'var(--s-2)' } });
-    const modal = createModal({ title: 'Delete User', content, width: '400px' });
+    const modal = trackModal(createModal({ title: 'Delete User', content, width: '400px' }));
 
     const cancelBtn = createEl('button', { class: 'btn btn--secondary' }, ['Cancel']);
     cancelBtn.addEventListener('click', () => modal.close());
 
     const delBtn = createEl('button', { class: 'btn btn--danger' }, ['Delete']);
     delBtn.addEventListener('click', async () => {
+      const pageEpoch = state.epoch;
       try {
         await Api.delete(`/admin/users/${user.id}`);
+        if (pageEpoch !== state.epoch) return;
         toast(`User ${user.username} deleted successfully`, { type: 'success' });
         modal.close();
         loadUsers();
       } catch (e) {
+        if (pageEpoch !== state.epoch) return;
         toast('Error: ' + (e.message || e), { type: 'error' });
       }
     });
@@ -295,7 +318,12 @@ export function render() {
   }
 
   container._cleanup = () => {
+    state.epoch++;
+    state.loadEpoch++;
+    editEpoch++;
     clearTimeout(state.searchDebounce);
+    openModals.forEach((m) => { try { m.close(); } catch (_) {} });
+    openModals.clear();
   };
 
   // Init
