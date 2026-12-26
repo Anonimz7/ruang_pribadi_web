@@ -7,10 +7,6 @@ export function toast(message, type = 'info', duration = 3000) {
     duration = type.duration ?? 3000;
     type = type.type ?? 'info';
   }
-  // Alias yang dipakai pemanggil di seluruh halaman saham/admin:
-  // tanpa ini 'error' jatuh ke warna info sehingga kegagalan tampil netral.
-  if (type === 'error') type = 'danger';
-  if (type === 'warning') type = 'warn';
   const root = $('#toast-root');
   if (!root) return;
 
