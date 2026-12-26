@@ -544,19 +544,95 @@ async function apiFetch(path, opts){
    latihan lokal dengan label jujur — soal tetap bisa dimainkan,
    tapi jawaban tidak dicatat. Bila token tidak ada / ditolak (401),
    halaman TIDAK memainkan soal (keputusan Fase 2: wajib login). */
+/* Validasi bentuk respons server. Respons 200 yang bentuknya rusak
+   TIDAK boleh diperlakukan sebagai soal kosong/jawaban salah/mode
+   lokal diam-diam: lempar error berkontrak agar pemanggil menampilkan
+   error eksplisit. */
+function contractError(what){
+  const err = new Error("Respons " + what + " dari server tidak valid");
+  err.contract = true;
+  return err;
+}
+function isPlainObject(v){
+  return !!v && typeof v === "object" && !Array.isArray(v);
+}
+function isValidServerInput(inp){
+  if(!isPlainObject(inp)) return false;
+  if(inp.kind === "choice")
+    return Array.isArray(inp.options) && inp.options.length >= 2
+      && inp.options.every(o => isPlainObject(o)
+           && (typeof o.text === "string" || typeof o.text === "number"));
+  if(inp.kind === "keypad") return true;
+  if(inp.kind === "palette")
+    return Array.isArray(inp.keys) && inp.keys.length > 0;
+  if(inp.kind === "fill")
+    return Array.isArray(inp.slots) && inp.slots.length > 0
+      && Array.isArray(inp.parts);
+  return false;
+}
+function validateNextResponse(inst){
+  if(!isPlainObject(inst)) throw contractError("soal");
+  const idOk = (typeof inst.instance_id === "string" && inst.instance_id !== "")
+    || (typeof inst.instance_id === "number" && Number.isFinite(inst.instance_id));
+  if(!idOk) throw contractError("soal (instance_id)");
+  if(typeof inst.prompt !== "string" || inst.prompt === "")
+    throw contractError("soal (prompt)");
+  if(!isValidServerInput(inst.input)) throw contractError("soal (input)");
+  return inst;
+}
+function validateAnswerResponse(res){
+  if(!isPlainObject(res)) throw contractError("penilaian");
+  if(typeof res.correct !== "boolean") throw contractError("penilaian (correct)");
+  /* input berkunci wajib: reveal/pembahasan membacanya; tanpanya
+     halaman crash atau menampilkan kunci kosong. */
+  if(!isValidServerInput(res.input)) throw contractError("penilaian (input)");
+  const inp = res.input;
+  if(inp.kind === "choice"
+     && inp.options.filter(o => o.correct === true).length !== 1)
+    throw contractError("penilaian (kunci choice)");
+  if((inp.kind === "keypad" || inp.kind === "palette")
+     && (typeof inp.canonical !== "string" || inp.canonical === ""))
+    throw contractError("penilaian (canonical)");
+  if(inp.kind === "fill"
+     && inp.slots.some(sl => !isPlainObject(sl)
+          || (typeof sl.answer !== "string" && typeof sl.answer !== "number")))
+    throw contractError("penilaian (kunci fill)");
+  return res;
+}
+function validateProgressResponse(data){
+  if(!isPlainObject(data) || !Array.isArray(data.principles))
+    throw contractError("progres");
+  const countOk = v => typeof v === "number" && Number.isFinite(v) && v >= 0;
+  for(const p of data.principles){
+    if(!isPlainObject(p) || typeof p.principle !== "string"
+       || !countOk(p.n_total) || !countOk(p.n_correct)
+       || p.n_correct > p.n_total)
+      throw contractError("progres (principles)");
+    for(const key of ["confident", "unsure"]){
+      const b = p[key];
+      if(b !== undefined && (!isPlainObject(b)
+         || !countOk(b.n) || !countOk(b.n_correct) || b.n_correct > b.n))
+        throw contractError("progres (" + key + ")");
+    }
+  }
+  return data;
+}
 async function serverNext(body){
-  return apiFetch(API_CONFIG.endpoints.next,
+  const inst = await apiFetch(API_CONFIG.endpoints.next,
                   { method: "POST", body: body || {} });
+  return validateNextResponse(inst);
 }
 async function serverAnswer(instanceId, answer, confident, timeMs){
-  return apiFetch(API_CONFIG.endpoints.answer, {
+  const res = await apiFetch(API_CONFIG.endpoints.answer, {
     method: "POST",
     body: { instance_id: instanceId, answer: answer,
             confident: confident, time_ms: timeMs }
   });
+  return validateAnswerResponse(res);
 }
 async function serverProgress(){
-  const data = await apiFetch(API_CONFIG.endpoints.progress, {});
+  const data = validateProgressResponse(
+    await apiFetch(API_CONFIG.endpoints.progress, {}));
   applyProgress(data);
   return data;
 }
@@ -566,8 +642,8 @@ function applyProgress(data){
      rincian per permukaan (bySurface kosong). */
   const byPrinciple = {};
   let ok = 0, no = 0;
-  (data.principles || []).forEach(p => {
-    const n = p.n_total || 0, c = p.n_correct || 0;
+  data.principles.forEach(p => {
+    const n = p.n_total, c = p.n_correct;
     ok += c; no += n - c;
     const conf = p.confident || { n: 0, n_correct: 0 };
     const uns = p.unsure || { n: 0, n_correct: 0 };
@@ -596,6 +672,7 @@ async function initServerMode(){
     await serverProgress();
     state.serverMode = true;
     state.noPlay = false;
+    state.serverContractError = false;
     return "server";
   } catch(e) {
     if(e && e.status === 401){
@@ -605,6 +682,7 @@ async function initServerMode(){
     }
     state.serverMode = false;
     state.noPlay = false;
+    state.serverContractError = !!(e && e.contract);
     return "local";
   }
 }
@@ -626,7 +704,9 @@ function showModeBanner(mode){
     bar.style.background = "var(--ok-bg, #e8f5e9)";
     bar.style.color = "var(--ink, inherit)";
   } else if(mode === "local"){
-    bar.textContent = "Latihan lokal — server tidak menjawab, jawaban tidak dicatat.";
+    bar.textContent = state.serverContractError
+      ? "Latihan lokal — respons server tidak valid, jawaban tidak dicatat."
+      : "Latihan lokal — server tidak menjawab, jawaban tidak dicatat.";
     bar.style.background = "var(--warn-bg, #fff3e0)";
     bar.style.color = "var(--ink, inherit)";
   } else {
@@ -681,6 +761,12 @@ async function fetchNextSoal(body, onShown, onLocalFallback){
     }
     if(e && e.status === 404){
       showNoSoal("Tidak ada soal untuk kombinasi filter ini.");
+      if(typeof updateLockState === "function") updateLockState();
+      return false;
+    }
+    if(e && e.contract){
+      /* Bukan soal kosong dan bukan alasan jatuh ke lokal diam-diam. */
+      showNoSoal("Respons soal dari server tidak valid — tekan Soal Berikutnya untuk mencoba lagi.");
       if(typeof updateLockState === "function") updateLockState();
       return false;
     }
@@ -1835,9 +1921,11 @@ async function commit(confident){
       els.confSlot.innerHTML = "";
       const warn = document.createElement("div");
       warn.className = "conf-hint";
-      warn.textContent = "Penilaian gagal (" +
-        (e && e.status ? "HTTP " + e.status : "server tidak menjawab") +
-        ") — jawaban belum dicatat, coba kirim lagi.";
+      warn.textContent = (e && e.contract)
+        ? "Respons penilaian dari server tidak valid — hasil belum ditampilkan, coba kirim lagi."
+        : "Penilaian gagal (" +
+          (e && e.status ? "HTTP " + e.status : "server tidak menjawab") +
+          ") — jawaban belum dicatat, coba kirim lagi.";
       els.confSlot.appendChild(warn);
       const box = els.inputs.querySelector(".opts");
       if(box) [...box.children].forEach(el => el.disabled = false);
@@ -1856,8 +1944,8 @@ async function commit(confident){
     correct = res.correct;
     /* Gabung kunci + penjelasan dari server agar reveal/renderExplain
        (yang membaca s.input / s.explanation) bekerja apa adanya. */
-    if(res.input) s.input = res.input;
-    if(res.explanation !== undefined) s.explanation = res.explanation;
+    s.input = res.input;
+    s.explanation = typeof res.explanation === "string" ? res.explanation : "";
   } else {
     correct = pending.correct;
     ms = pending.ms;
