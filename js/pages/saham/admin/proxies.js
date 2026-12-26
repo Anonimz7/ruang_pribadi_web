@@ -5,7 +5,7 @@ import Api from '../../../core/api.js';
 import { toast } from '../../../ui/toast.js';
 
 function formatLatency(ms) {
-  if (ms == null || ms === '' || !Number.isFinite(Number(ms))) return '-';
+  if (ms == null) return '-';
   return `${ms} ms`;
 }
 
@@ -29,12 +29,11 @@ export function render() {
     logLines: [],
     logFile: '',
     logsLoading: false,
-    settingsLoaded: false,
-    settingsError: '',
-    logsError: '',
     epoch: 0,
     settingsEpoch: 0,
     settingsLoadingEpoch: 0,
+    settingsLoaded: false,
+    settingsError: false,
     logsEpoch: 0,
   };
 
@@ -65,7 +64,7 @@ export function render() {
     }
     settingsBanner.style.display = '';
     settingsBannerText.textContent = state.settingsError
-      ? `Failed to load proxy settings${typeof state.settingsError === 'string' && state.settingsError ? ': ' + state.settingsError : ''}. Save stays disabled until settings load successfully, so the server list cannot be overwritten by an empty form.`
+      ? 'Failed to load proxy settings. Save stays disabled until settings load successfully, so the server list cannot be overwritten by an empty form.'
       : 'Loading proxy settings…';
     settingsRetryBtn.style.display = state.settingsError ? '' : 'none';
   }
@@ -134,12 +133,6 @@ export function render() {
         statusText.style.color = 'var(--c-success)';
         statusBadge.className = 'badge badge--success';
         statusBadge.textContent = 'Active';
-      } else if (state.settingsError) {
-        statusIcon.style.color = 'var(--c-danger)';
-        statusText.textContent = 'Failed to load settings';
-        statusText.style.color = 'var(--c-danger)';
-        statusBadge.className = 'badge badge--danger';
-        statusBadge.textContent = 'Error';
       } else {
         statusIcon.style.color = 'var(--c-warn)';
         statusText.textContent = 'No API Key Yet';
@@ -220,7 +213,6 @@ export function render() {
       try {
         const res = await Api.post('/admin/proxies/webshare/sync');
         if (pageEpoch !== state.epoch) return;
-        if (res?.success === false) throw new Error(res.message || 'sync rejected');
         toast(res?.message || 'Webshare proxies synced', { type: 'success' });
         // Reload ini bagian dari mutasi Sync sendiri; loadProxySettings
         // hanya mengabaikannya bila ada edit/mutasi baru sejak mulai.
@@ -311,25 +303,7 @@ export function render() {
     }
 
     saveBtn.addEventListener('click', async () => {
-      if (state.mutating || state.saving) return;
-      if (!state.settingsLoaded) {
-        toast('Settings have not loaded successfully — reload before saving so existing proxies are not overwritten', { type: 'error' });
-        return;
-      }
-      const proxies = textarea.value.trim();
-      // Validasi format per baris sebelum request: HOST:PORT[:USER:PASS]
-      // (sebelum flag mutasi/epoch naik, agar baris invalid tidak
-      // membatalkan GET settings yang jalan atau mengunci tombol).
-      for (const line of proxies.split('\n').map(s => s.trim()).filter(Boolean)) {
-        const parts = line.split(':');
-        const port = Number(parts[1]);
-        if ((parts.length !== 2 && parts.length !== 4) || !parts[0] || /\s/.test(parts[0])
-            || !Number.isInteger(port) || port < 1 || port > 65535
-            || (parts.length === 4 && (!parts[2] || !parts[3]))) {
-          toast(`Invalid proxy line: ${line} (expected IP:PORT or IP:PORT:USERNAME:PASSWORD)`, { type: 'error' });
-          return;
-        }
-      }
+      if (state.mutating || !state.settingsLoaded) return;
       const pageEpoch = state.epoch;
       state.mutating = true;
       state.mutationEpoch++;
@@ -337,6 +311,7 @@ export function render() {
       state.saving = true;
       renderBothPanes();
       try {
+        const proxies = textarea.value.trim();
         // Input key tinggal di card Webshare, bukan card Proxy ini; akses
         // opsional agar Save tetap jalan (dan gagalnya tampil) untuk semua card.
         let webshareKey = webshareCard?._keyInput?.value?.trim() || '';
@@ -346,17 +321,16 @@ export function render() {
           webshare_api_key: webshareKey || null,
         });
         if (pageEpoch !== state.epoch) return;
-        if (res?.success === false) throw new Error(res.message || 'request rejected');
         state.keyConfigured = !!res?.webshare_key_configured;
         state.proxies = proxies;
         state.settingsLoaded = true;
-        state.settingsError = '';
+        state.settingsError = false;
         // Edit key yang masuk selama PUT belum tersimpan; hanya kosongkan
         // bila isinya masih persis key yang baru saja dikirim.
         const ki = webshareCard?._keyInput;
         if (ki && ki.value.trim() === webshareKey) ki.value = '';
         recomputeDirty(); // edit yang masuk selama PUT tetap dirty
-        toast(res?.proxy_count == null ? 'Proxies saved' : `${res.proxy_count} proxies saved`, { type: 'success' });
+        toast(`${res?.proxy_count ?? 0} proxies saved`, { type: 'success' });
       } catch (e) {
         if (pageEpoch !== state.epoch) return;
         toast('Failed to save: ' + (e.message || e), { type: 'error' });
@@ -373,7 +347,7 @@ export function render() {
     });
 
     testBtn.addEventListener('click', async () => {
-      if (state.mutating || state.saving || !state.settingsLoaded) return;
+      if (state.mutating || !state.settingsLoaded) return;
       const pageEpoch = state.epoch;
       state.mutating = true;
       state.mutationEpoch++;
@@ -382,7 +356,6 @@ export function render() {
       try {
         const res = await Api.post('/admin/proxies/test');
         if (pageEpoch !== state.epoch) return;
-        if (!res || res.success === false) throw new Error(res?.message || 'test rejected');
         state.testResult = res;
         renderTestResults();
         await state.loadLogs?.();
@@ -418,8 +391,8 @@ export function render() {
       resultWrap.innerHTML = '';
       resultWrap.style.display = '';
 
-      const total = r.total ?? (r.results || []).length;
-      const working = r.working ?? (r.results || []).filter(x => x.working === true).length;
+      const total = r.total ?? 0;
+      const working = r.working ?? 0;
       const failed = Math.max(0, total - working);
 
       // Summary section label
@@ -487,8 +460,7 @@ export function render() {
 
       logBody.innerHTML = '';
       if (!state.logLines.length) {
-        logBody.appendChild(createEl('div', { class: 'admin-proxies__log-empty', style: state.logsError ? { color: 'var(--c-danger)' } : {} },
-          [state.logsError ? `Failed to load logs: ${state.logsError}. Press refresh to retry.` : 'No proxy test logs yet.\nRun "Test All" to see results.']));
+        logBody.appendChild(createEl('div', { class: 'admin-proxies__log-empty' }, ['No proxy test logs yet.\nRun "Test All" to see results.']));
         return;
       }
       state.logLines.forEach(line => {
@@ -503,30 +475,23 @@ export function render() {
     }
 
     async function loadLogs() {
-      if (state.logsLoading) return;
       const epoch = ++state.logsEpoch;
       const pageEpoch = state.epoch;
       const stale = () => epoch !== state.logsEpoch || pageEpoch !== state.epoch;
       state.logsLoading = true;
-      state.logsError = '';
       renderIsiLog();
       try {
         const res = await Api.get('/admin/proxies/logs', { lines: 120 });
         if (stale()) return;
-        if (!res || !Array.isArray(res.lines)) throw new Error('unexpected response');
-        state.logLines = res.lines;
-        state.logFile = res.current_file || '';
+        state.logLines = Array.isArray(res?.lines) ? res.lines : [];
+        state.logFile = res?.current_file || '';
       } catch (e) {
         if (stale()) return;
         state.logLines = [];
         state.logFile = '';
-        state.logsError = e.message || String(e);
-      } finally {
-        if (!stale()) {
-          state.logsLoading = false;
-          renderIsiLog();
-        }
       }
+      state.logsLoading = false;
+      renderIsiLog();
     }
 
     state.loadLogs = loadLogs;
@@ -551,7 +516,7 @@ export function render() {
     // bawah, menjaga field yang sedang diedit.
     const stale = () => epoch !== state.settingsEpoch || pageEpoch !== state.epoch;
     state.settingsLoadingEpoch = epoch;
-    state.settingsError = '';
+    state.settingsError = false;
     container.classList.add('admin-proxies--loading');
     if (pageEpoch === state.epoch) {
       renderSettingsBanner();
@@ -560,13 +525,12 @@ export function render() {
     try {
       const res = await Api.get('/admin/proxies');
       if (stale()) return;
-      if (!res || typeof res !== 'object') throw new Error('empty response (session may have expired)');
       recomputeDirty();
-      state.proxies = res.proxies || '';
-      state.keyConfigured = !!res.webshare_key_configured;
-      state.keyMasked = res.webshare_key_masked || '';
+      state.proxies = res?.proxies || '';
+      state.keyConfigured = !!res?.webshare_key_configured;
+      state.keyMasked = res?.webshare_key_masked || '';
       state.settingsLoaded = true;
-      state.settingsError = '';
+      state.settingsError = false;
       // Test yang jalan selama GET hasilnya lebih baru dari snapshot ini.
       if (mutationEpoch === state.mutationEpoch) {
         state.testResult = null;
@@ -584,10 +548,7 @@ export function render() {
       // baru dan Save berikutnya mengosongkan daftar server. Banner +
       // Retry memberi jalan pulih tanpa keluar-masuk halaman, termasuk
       // bila mutasi selesai sebelum GET ini gagal.
-      // Reload gagal tidak mencabut settingsLoaded: data lama tetap sah
-      // untuk Save; error-state hanya untuk load awal yang belum pernah
-      // berhasil (banner + Retry + Save terkunci).
-      state.settingsError = state.settingsLoaded ? '' : (e.message || String(e));
+      state.settingsError = !state.settingsLoaded;
       toast((state.settingsLoaded ? 'Failed to reload proxy settings: ' : 'Failed to load proxy settings: ')
         + (e.message || e), { type: 'error' });
     } finally {
