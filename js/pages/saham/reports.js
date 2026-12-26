@@ -402,9 +402,12 @@ export function render() {
     const val = !state.autoSend;
     const op = { autoSend: val };
     if (val) {
-      // PUT menyalakan ikut mengirim jam (default 7 bila belum ada).
+      // PUT menyalakan ikut mengirim jam (default 7 bila belum ada),
+      // jadi hourEpoch selalu naik: GET /reports/last yang mulai
+      // sebelum toggle-on membawa snapshot jam lama dan tidak boleh
+      // menimpa jam yang baru saja dikonfirmasi PUT ini.
       const hour = state.sendHour != null ? state.sendHour : 7;
-      if (state.sendHour == null) state.hourEpoch++;
+      state.hourEpoch++;
       op.sendHour = hour;
     }
     enqueuePref(op, state.epoch, val ? 'Auto-send enabled' : 'Auto-send disabled');
