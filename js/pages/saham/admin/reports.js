@@ -11,6 +11,9 @@ export function render() {
     prefsLoading: true,
     prefsLoadError: '',
     saving: false,
+    epoch: 0,
+    prefsEpoch: 0,
+    filesEpoch: 0,
   };
 
   const container = createEl('div', { class: 'admin-report-prefs' }, []);
@@ -27,9 +30,13 @@ export function render() {
   container.appendChild(historyCard);
 
   async function loadPrefs() {
+    const epoch = ++state.prefsEpoch;
+    const pageEpoch = state.epoch;
+    const stale = () => epoch !== state.prefsEpoch || pageEpoch !== state.epoch;
     state.prefsLoading = true;
     try {
       const res = await Api.get('/reports/last');
+      if (stale()) return;
       state.prefs = {
         auto_send: res?.auto_send || false,
         last_report_at: res?.last_report_at || null,
@@ -38,13 +45,15 @@ export function render() {
       state.prefsLoaded = true;
       state.prefsLoadError = '';
     } catch (e) {
+      if (stale()) return;
       // Jangan tampilkan default OFF seolah setting asli: tandai gagal
       // agar Save terblokir dan tidak menimpa preferensi yang sebenarnya.
       state.prefsLoaded = false;
       state.prefsLoadError = e.message || String(e);
     } finally {
-      state.prefsLoading = false;
+      if (!stale()) state.prefsLoading = false;
     }
+    if (stale()) return;
     renderPrefs();
   }
 
@@ -84,10 +93,12 @@ export function render() {
     const saveBtn = body.querySelector('#save-prefs');
     saveBtn.addEventListener('click', async () => {
       if (state.saving || !state.prefsLoaded || state.prefsLoading) return;
+      const pageEpoch = state.epoch;
       state.saving = true;
       renderPrefs();
       try {
         const res = await Api.put('/reports/preferences', { auto_send: state.prefs.auto_send });
+        if (pageEpoch !== state.epoch) return;
         if (res?.success) {
           toast('Preferences saved successfully', { type: 'success' });
           await loadPrefs();
@@ -95,22 +106,30 @@ export function render() {
           toast('Failed to save: ' + (res?.message || 'unknown error'), { type: 'error' });
         }
       } catch (e) {
+        if (pageEpoch !== state.epoch) return;
         toast('Failed to save: ' + (e.message || e), { type: 'error' });
       } finally {
-        state.saving = false;
-        renderPrefs();
+        if (pageEpoch === state.epoch) {
+          state.saving = false;
+          renderPrefs();
+        }
       }
     });
   }
 
   async function loadReportFiles() {
+    const epoch = ++state.filesEpoch;
+    const pageEpoch = state.epoch;
+    const stale = () => epoch !== state.filesEpoch || pageEpoch !== state.epoch;
     historyCard.innerHTML = '<div class="skeleton" style="height:80px;width:100%;border-radius:6px;"></div>';
 
     try {
       const res = await Api.get('/reports/files');
+      if (stale()) return;
       const files = res?.files || [];
       renderHistory(files);
     } catch (e) {
+      if (stale()) return;
       historyCard.innerHTML = '<div class="empty" style="padding:var(--s-4);color:var(--c-danger);"><p>Failed to load history: ' + escapeHtml(e.message || e) + '</p></div>';
     }
   }
@@ -135,7 +154,7 @@ export function render() {
             <div style="font-weight:500;font-size:var(--text-sm);">${escapeHtml(fname)}</div>
             <div style="font-size:var(--text-xs);color:var(--c-text-3);">${new Date(f.generated_at || f.created_at).toLocaleString('en-US')}</div>
           </div>
-          <button type="button" class="btn btn--ghost btn--sm" title="Download" data-download="${escapeHtml(fname)}">${icons['download']}</button>
+          <button type="button" data-download="${escapeHtml(fname)}" class="btn btn--ghost btn--sm" title="Download">${icons['download']}</button>
         `;
         body.appendChild(row);
       });
@@ -153,6 +172,11 @@ export function render() {
   }
 
   container._cleanup = () => {
+    state.epoch++;
+    state.prefsEpoch++;
+    state.filesEpoch++;
+    state.saving = false;
+    state.prefsLoading = false;
     if (state._timer) clearTimeout(state._timer);
   };
 
