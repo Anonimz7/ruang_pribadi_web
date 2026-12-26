@@ -78,18 +78,24 @@ export function render() {
     });
   }
 
+  let epoch = 0;
   const muatGrupHub = () => {
+    const myEpoch = ++epoch;
     fetchMenuConfig()
       .then((menu) => {
+        if (myEpoch !== epoch) return;
         if (!Array.isArray(menu)) throw new Error('unexpected menu config');
         renderGroups(menu);
       })
-      .catch((e) => renderGroups([], e.message || String(e)));
+      .catch((e) => { if (myEpoch === epoch) renderGroups([], e.message || String(e)); });
   };
   muatGrupHub();
 
   const unsubs = ['token', 'tier', 'rank'].map((k) => subscribe(k, muatGrupHub));
-  page._cleanup = () => unsubs.forEach((u) => u());
+  page._cleanup = () => {
+    epoch++;
+    unsubs.forEach((u) => u());
+  };
 
   return page;
 }
