@@ -63,7 +63,7 @@ export function render() {
     ['Just for fun — three representative lines from simulations over historical issuer or index data. Not a forecast, not a recommendation. Nothing is saved.']));
   container.appendChild(head);
 
-  const state = { target: 'indeks', ticker: '', indexId: '', window: 'all', condition: 'all', horizon: 63, nSims: 50000, running: false, hasResult: false };
+  const state = { target: 'indeks', ticker: '', indexId: '', window: 'all', condition: 'all', horizon: 63, nSims: 50000, running: false, hasResult: false, epoch: 0 };
 
   const ctl = createEl('div', { class: 'card', style: { marginBottom: 'var(--s-3)' } });
   ctl.appendChild(createEl('h3', { class: 'card__title', style: { marginBottom: 'var(--s-3)' } }, ['Simulation Settings']));
@@ -181,6 +181,7 @@ export function render() {
       toast('Choose an index first', { type: 'error' });
       return;
     }
+    const pageEpoch = state.epoch;
     state.running = true;
     runBtn.textContent = 'Rolling…';
     runBtn.disabled = true;
@@ -196,13 +197,16 @@ export function render() {
       if (state.target === 'saham') body.ticker = state.ticker.trim();
       else body.index_id = Number(state.indexId);
       const r = await Api.post('/simulasi-iseng', body);
+      if (pageEpoch !== state.epoch) return;
       renderResult(r);
       state.hasResult = true;
     } catch (e) {
+      if (pageEpoch !== state.epoch) return;
       resultWrap.innerHTML = '';
       resultWrap.appendChild(createEl('div', { class: 'card', style: { fontSize: 'var(--text-sm)', color: 'var(--c-danger)' } },
         [`Failed: ${e.message || e}`]));
     }
+    if (pageEpoch !== state.epoch) return;
     state.running = false;
     runBtn.textContent = 'Simulate';
     runBtn.disabled = false;
@@ -212,8 +216,10 @@ export function render() {
   againBtn.addEventListener('click', run);
 
   (async () => {
+    const pageEpoch = state.epoch;
     try {
       const indices = (await Api.get('/index-saham')) || [];
+      if (pageEpoch !== state.epoch) return;
       idxSel.innerHTML = '';
       if (!indices.length) {
         idxSel.appendChild(createEl('option', { value: '' }, ['— no index yet —']));
@@ -225,11 +231,17 @@ export function render() {
       state.indexId = String(indices[0].id);
       idxSel.value = state.indexId;
     } catch (e) {
+      if (pageEpoch !== state.epoch) return;
       idxSel.innerHTML = '';
       idxSel.appendChild(createEl('option', { value: '' }, ['— failed to load indexes —']));
       toast('Failed to load the index list: ' + (e.message || e), { type: 'error' });
     }
   })();
+
+  container._cleanup = () => {
+    state.epoch++;
+    state.running = false;
+  };
 
   return container;
 }
