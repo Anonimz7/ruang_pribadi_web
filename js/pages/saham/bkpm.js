@@ -34,7 +34,9 @@ const state = {
   total: 0,
   offset: 0,
   summaryPage: 1,
-  loading: false,
+  loading: true,
+  loadError: '',
+  breakdownError: '',
   charts: [],
 };
 
@@ -44,7 +46,8 @@ let refs = {};
 /* Rp juta -> Rp triliun (titik desimal). Nilai di bawah Rp 0.01 T
    ditampilkan dalam Rp miliar (M) atau Rp juta (jt) agar tetap terbaca. */
 function fmtT(juta) {
-  if (juta == null) return '-';
+  if (juta == null || juta === '' || !Number.isFinite(Number(juta))) return '-';
+  juta = Number(juta);
   const t = juta / 1e6;
   if (t >= 0.01) return t.toFixed(2);
   const m = juta / 1e3;
@@ -67,19 +70,27 @@ function clearCharts() {
 /* ─── Muat data ─── */
 
 async function loadPeriods() {
+  state.loading = true;
+  renderHeader();
+  renderBody();
   try {
     const res = await Api.get('/bkpm/periods');
-    state.periods = res.periods || [];
+    if (!res || !Array.isArray(res.periods)) throw new Error('respons tidak terduga (sesi mungkin berakhir)');
+    state.periods = res.periods;
     state.latest = res.latest_period || null;
     if (!state.period) state.period = state.latest;
     if (!state.periodTo) state.periodTo = state.latest;
+    state.loadError = '';
   } catch (e) {
+    state.loadError = e.message || String(e);
     toast('Gagal memuat data BKPM', { type: 'error' });
+  } finally {
+    state.loading = false;
+    renderHeader();
+    renderPeriodSelect();
+    renderBody();
+    mountChart();
   }
-  renderHeader();
-  renderPeriodSelect();
-  renderBody();
-  mountChart();
 }
 
 async function loadBreakdown(reset) {
@@ -88,8 +99,9 @@ async function loadBreakdown(reset) {
     state.offset = 0;
     state.total = 0;
   }
-  if (!state.period) return;
+  if (!state.period) { state.loading = false; renderBody(); return; }
   state.loading = true;
+  state.breakdownError = '';
   renderBody();
   try {
     const res = await Api.get('/bkpm/breakdown', {
@@ -97,13 +109,16 @@ async function loadBreakdown(reset) {
       by: state.tab,
       limit: LIST_LIMIT, offset: state.offset,
     });
-    state.total = res.total || 0;
-    state.items = reset ? (res.items || []) : state.items.concat(res.items || []);
+    if (!res || !Array.isArray(res.items)) throw new Error('respons tidak terduga');
+    state.total = res.total ?? res.items.length;
+    state.items = reset ? res.items : state.items.concat(res.items);
   } catch (e) {
+    state.breakdownError = e.message || String(e);
     toast('Gagal memuat rincian BKPM', { type: 'error' });
+  } finally {
+    state.loading = false;
+    renderBody();
   }
-  state.loading = false;
-  renderBody();
 }
 
 async function mountChart() {
@@ -122,8 +137,9 @@ async function mountChart() {
   }
   try {
     const data = state.periods
-      .map((p) => ({ date: periodToDate(p.period), close: p.total / 1e6 }))
-      .filter((d) => d.date && d.close != null);
+      .filter((p) => p.total != null && Number.isFinite(Number(p.total)))
+      .map((p) => ({ date: periodToDate(p.period), close: Number(p.total) / 1e6 }))
+      .filter((d) => d.date);
     const chart = buildLineChartApex(container, data, '#0EA5A4', {
       height: 260, name: 'Total (Rp T)',
     });
@@ -149,7 +165,7 @@ function renderHeader() {
     <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:var(--s-3);">
       <div>
         <h1 style="margin:0;">BKPM — Realisasi Investasi</h1>
-        <div style="font-size:var(--text-sm);color:var(--c-text-3);margin-top:4px;">${n ? `${n} triwulan · ${escapeHtml(first)} – ${escapeHtml(last)}` : 'Memuat…'}</div>
+        <div style="font-size:var(--text-sm);color:var(--c-text-3);margin-top:4px;">${n ? `${n} triwulan · ${escapeHtml(first)} – ${escapeHtml(last)}` : state.loadError ? 'Gagal memuat data' : state.loading ? 'Memuat…' : 'Belum ada data'}</div>
       </div>
     </div>`;
 }
@@ -236,7 +252,9 @@ function renderSummary(el) {
   }
   if (state.periods.length === 0) {
     el.innerHTML = `<div class="card" style="padding:var(--s-6);text-align:center;">
-      <div style="font-size:var(--text-sm);color:var(--c-text-3);">Belum ada data BKPM.</div></div>`;
+      <div style="font-size:var(--text-sm);color:${state.loadError ? 'var(--c-danger)' : 'var(--c-text-3)'};">${state.loadError ? 'Gagal memuat data BKPM: ' + escapeHtml(state.loadError) : 'Belum ada data BKPM.'}</div>
+      ${state.loadError ? '<button type="button" class="btn btn--secondary btn--sm bkpm-page__retry" style="margin-top:var(--s-3);">Coba lagi</button>' : ''}</div>`;
+    el.querySelector('.bkpm-page__retry')?.addEventListener('click', loadPeriods);
     return;
   }
   // Nomor halaman (hemat DOM saat triwulan bertambah).
@@ -296,7 +314,9 @@ function renderBreakdown(el) {
   }
   if (state.items.length === 0) {
     el.innerHTML = `<div class="card" style="padding:var(--s-6);text-align:center;">
-      <div style="font-size:var(--text-sm);color:var(--c-text-3);">Tidak ada data untuk periode ini.</div></div>`;
+      <div style="font-size:var(--text-sm);color:${state.breakdownError ? 'var(--c-danger)' : 'var(--c-text-3)'};">${state.breakdownError ? 'Gagal memuat rincian: ' + escapeHtml(state.breakdownError) : 'Tidak ada data untuk periode ini.'}</div>
+      ${state.breakdownError ? '<button type="button" class="btn btn--secondary btn--sm bkpm-page__retry" style="margin-top:var(--s-3);">Coba lagi</button>' : ''}</div>`;
+    el.querySelector('.bkpm-page__retry')?.addEventListener('click', () => loadBreakdown(true));
     return;
   }
   const head = isCountry
