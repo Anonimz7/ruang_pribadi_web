@@ -46,14 +46,28 @@ const state = {
   records: [],
   loading: true,
   ws: null,
+  wsPingTimer: null,
 };
+
+/* Interval ping keepalive sama dengan video.js: backend Batch D (D4) menutup
+   channel receive yang idle 300 detik (4408), jadi tanpa ping halaman ini
+   berhenti menerima event selesai sesudah 5 menit diam. Nilai finalnya
+   mengikuti TODO(ORCA) di video.js. */
+const WS_KEEPALIVE_INTERVAL = 60_000;
+
+/* Generasi mount: cleanup()/render() menaikkan angka ini sehingga kelanjutan
+   async mount lama tidak me-render ke root yang sudah dilepas (pola T-09). */
+let mountGeneration = 0;
+function isCurrentMount(gen) { return gen === mountGeneration; }
 
 /* ─── API ─── */
 async function loadHistory() {
+  const gen = mountGeneration;
   state.loading = true;
   renderList();
   try {
     const res = await Api.get('/video/history');
+    if (!isCurrentMount(gen)) return; // unmount saat request berjalan
     const data = res?.data || res || [];
     state.records = data.map(e => ({
       id: e.id ?? (e.file_name?.hashCode?.() || 0),
@@ -65,6 +79,7 @@ async function loadHistory() {
     state.loading = false;
     renderList();
   } catch (e) {
+    if (!isCurrentMount(gen)) return;
     state.loading = false;
     toast('Failed to load history: ' + (e.message || e), 'danger');
     renderList();
@@ -74,13 +89,15 @@ async function loadHistory() {
 async function deleteRecord(record) {
   if (!record.fileName) return;
   if (!confirm(`Delete "${record.fileName}" from device?`)) return;
+  const gen = mountGeneration;
   try {
     await Api.delete('/video/' + encodeURIComponent(record.fileName));
+    if (!isCurrentMount(gen)) return; // unmount saat request berjalan
     state.records = state.records.filter(r => r.fileName !== record.fileName);
     renderList();
     toast(`${record.fileName} dihapus`, 'success');
   } catch (e) {
-    toast('Failed to delete: ' + (e.message || e), 'danger');
+    if (isCurrentMount(gen)) toast('Failed to delete: ' + (e.message || e), 'danger');
   }
 }
 
@@ -110,25 +127,49 @@ function downloadVideo(record) {
 }
 
 /* ─── WebSocket ─── */
+function stopWsKeepalive() {
+  if (state.wsPingTimer) { clearInterval(state.wsPingTimer); state.wsPingTimer = null; }
+}
+
 function connectWebSocket() {
+  if (!rootEl) return; // sudah unmount; jangan bangkitkan WS
+  const gen = mountGeneration;
   const userId = store.user?.user_id || store.username;
   if (!userId) return;
   let wsUrl = ApiConfig.baseUrl.replace(/^http/, 'ws') + '/ws/video-progress/' + userId;
   const token = store.token;
   if (token) wsUrl += '?token=' + encodeURIComponent(token);
+  let socket;
   try {
-    state.ws = new WebSocket(wsUrl);
-    state.ws.onmessage = (event) => {
-      try {
-        const msg = JSON.parse(event.data);
-        if (msg.status === 'completed' || msg.status === 'finished') {
-          loadHistory();
-        }
-      } catch (_) {}
-    };
-    state.ws.onerror = () => {};
-    state.ws.onclose = () => {};
-  } catch (_) {}
+    socket = new WebSocket(wsUrl);
+  } catch (_) { return; }
+  state.ws = socket;
+  socket.onopen = () => {
+    if (!isCurrentMount(gen) || state.ws !== socket) return;
+    stopWsKeepalive();
+    state.wsPingTimer = setInterval(() => {
+      if (state.ws === socket && socket.readyState === WebSocket.OPEN) {
+        try { socket.send('ping'); } catch (_) {}
+      }
+    }, WS_KEEPALIVE_INTERVAL);
+  };
+  socket.onmessage = (event) => {
+    if (!isCurrentMount(gen) || state.ws !== socket) return;
+    try {
+      const msg = JSON.parse(event.data);
+      if (msg.status === 'completed' || msg.status === 'finished') {
+        loadHistory();
+      }
+    } catch (_) {}
+  };
+  socket.onerror = () => {};
+  socket.onclose = () => {
+    // Socket lama tidak boleh menghentikan keepalive socket baru.
+    if (state.ws === socket) {
+      stopWsKeepalive();
+      state.ws = null;
+    }
+  };
 }
 
 /* ─── DOM ─── */
@@ -136,6 +177,7 @@ let rootEl = null;
 let listEl = null;
 
 function renderHeader() {
+  if (!rootEl) return; // sudah unmount
   const header = createEl('div', { style: { marginBottom: 'var(--s-5)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 'var(--s-3)' } });
   header.innerHTML = `
     <div>
@@ -156,6 +198,7 @@ function renderHeader() {
 }
 
 function renderList() {
+  if (!rootEl) return; // sudah unmount
   if (!listEl) {
     listEl = createEl('div', { class: 'video-history__list' });
     rootEl.appendChild(listEl);
@@ -257,6 +300,8 @@ function renderList() {
 
 /* ─── Cleanup ─── */
 function cleanup() {
+  mountGeneration++; // kelanjutan async mount ini menjadi basi
+  stopWsKeepalive();
   if (state.ws) { try { state.ws.close(); } catch (_) {} state.ws = null; }
   rootEl = null;
   listEl = null;
@@ -264,9 +309,11 @@ function cleanup() {
 
 /* ─── Export ─── */
 export function render() {
+  cleanup(); // bersihkan mount lama bila router belum memanggilnya
   state.records = [];
   state.loading = true;
   state.ws = null;
+  state.wsPingTimer = null;
 
   rootEl = createEl('div', { class: 'video-history-page', style: { maxWidth: '720px', margin: '0 auto', padding: 'var(--s-4)' } });
 
