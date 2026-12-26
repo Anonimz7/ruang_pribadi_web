@@ -55,7 +55,7 @@ function StockInfoCardRemarks(stock) {
       <div style="font-size:var(--text-xs);font-weight:600;color:var(--c-text-2);margin-bottom:var(--s-1);">Business Detail</div>
       <p style="font-size:var(--text-sm);line-height:1.5;color:var(--c-text-2);">${escapeHtml(businessText)}</p>
     </div>`;
-    const query = encodeURIComponent(`What is ${stock.ticker} stock (${stock.companyName})?`);
+    const query = encodeURIComponent(`What is ${stock.ticker} stock (${stock.companyName})`);
     html += `<a href="${safeUrl(`https://www.google.com/search?udm=50&q=${query}`)}" target="_blank" rel="noopener" class="btn btn--secondary stocks-page__learn-btn" style="margin-top:var(--s-3);font-size:var(--text-sm);">Learn about ${escapeHtml(stock.companyName)}</a>`;
   }
   card.innerHTML = html;

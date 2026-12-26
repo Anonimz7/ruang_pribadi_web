@@ -227,7 +227,7 @@ export function StockInfoCard(stock) {
       <div style="font-size:var(--text-xs);font-weight:600;color:var(--c-text-2);margin-bottom:var(--s-1);">Detail Bisnis</div>
       <p style="font-size:var(--text-sm);line-height:1.5;color:var(--c-text-2);">${escapeHtml(businessText)}</p>
     </div>`;
-    const query = encodeURIComponent(`Apa itu saham ${stock.ticker} (${stock.companyName})?`);
+    const query = encodeURIComponent(`Apa itu saham ${stock.ticker} (${stock.companyName})`);
     html += `<a href="https://www.google.com/search?udm=50&q=${escapeHtml(query)}" target="_blank" rel="noopener" class="btn btn--secondary" style="margin-top:var(--s-3);width:100%;font-size:var(--text-sm);justify-content:center;">${icons['search']} Pelajari ${escapeHtml(stock.companyName)}</a>`;
   }
 
