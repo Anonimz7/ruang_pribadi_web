@@ -13,15 +13,26 @@ import { spinnerCardHtml } from '../../ui/loading.js';
 
 /* ─── State ─── */
 const pageState = { loading: false, data: null, charts: [], loadEpoch: 0, loadError: '', partialErrors: [] };
-const decState = { mode: 'peak', data: null, loading: false, error: '' };
+// mode = chip terpilih; dataMode = mode milik data yang sedang tampil.
+// Keduanya hanya boleh beda selama fetch mode baru jalan; fetch gagal
+// mengembalikan chip ke dataMode agar label tidak menempel ke data lain.
+const decState = { mode: 'peak', dataMode: null, prevMode: null, data: null, loading: false, epoch: 0, error: '' };
 const typeState = { data: null };
 
 /* ─── API ─── */
 async function loadPage() {
   // Epoch: drop results from loads superseded by navigation or a newer load.
   const epoch = ++pageState.loadEpoch;
+  // loadPage mengambil alih data decomposition (mode peak): request mode
+  // yang masih jalan dibatalkan, dan flag loading-nya harus ikut mati di
+  // sini karena handler klik-nya hanya return saat hasil dibuang — tanpa
+  // ini seksi decomposition macet "Loading…" setelah Refresh.
+  decState.epoch++;
+  decState.loading = false;
   pageState.loading = true;
   pageState.loadError = '';
+  pageState.partialErrors = [];
+  decState.error = '';
   renderLoading();
   const partial = [];
   const optional = (label, p) => p.catch(() => { partial.push(label); return null; });
@@ -33,9 +44,9 @@ async function loadPage() {
       optional('value breakdown', Api.get('/idx/market/foreign-decomposition', { mode: 'peak' })),
       optional('group breakdown', Api.get('/idx/market/ownership-by-type', { mode: 'peak' })),
     ]);
+    if (epoch !== pageState.loadEpoch) return;
     pageState.partialErrors = partial;
     if (partial.length === 5) throw new Error('all sections failed to load');
-    if (epoch !== pageState.loadEpoch) return;
     pageState.data = {};
     const fp = fpos?.data || fpos;
     if (fp) pageState.data.foreign_pos = fp;
@@ -44,7 +55,8 @@ async function loadPage() {
     const fs = fstruct?.data || fstruct;
     if (fs) pageState.data.structure = fs;
     const fd = fdec?.data || fdec;
-    if (fd) { decState.data = fd; decState.mode = 'peak'; }
+    if (fd) { decState.data = fd; decState.mode = 'peak'; decState.dataMode = 'peak'; }
+    else if (decState.dataMode) decState.mode = decState.dataMode;
     const ft = ftype?.data || ftype;
     if (ft) typeState.data = ft;
     pageState.loading = false;
@@ -151,20 +163,30 @@ function renderPage() {
     el.appendChild(typeWrapEl);
   }
 
-  requestAnimationFrame(() => mountPageCharts());
+  const epoch = ++chartEpoch;
+  const root = pageRootEl;
+  requestAnimationFrame(() => {
+    if (epoch === chartEpoch && pageRootEl === root) mountPageCharts();
+  });
 }
 
+let chartEpoch = 0;
 async function mountPageCharts() {
   if (!pageRootEl) return;
+  const epoch = ++chartEpoch;
+  const root = pageRootEl;
   clearCharts();
   try {
     await loadApexCharts();
   } catch (e) {
-    console.error('[Kepemilikan] Failed to load chart library:', e);
+    if (epoch === chartEpoch && pageRootEl === root) {
+      console.error('[Kepemilikan] Failed to load chart library:', e);
+    }
     return;
   }
+  if (epoch !== chartEpoch || pageRootEl !== root) return;
   const d = pageState.data || {};
-  pageRootEl.querySelectorAll('.kepemilikan-page__chart').forEach(container => {
+  root.querySelectorAll('.kepemilikan-page__chart').forEach(container => {
     const type = container.dataset.chartType;
     let chart;
     try {
@@ -229,11 +251,14 @@ const DEC_PATTERN_INFO = {
   'PENGURANGAN BERTAHAP': 'Selling exceeds buying, but buying remains substantial or net selling is concentrated in few issuers — a gradual reduction, not an exodus.',
 };
 async function loadDecomposition(mode) {
-  const prevMode = decState.prevMode || 'peak';
+  const epoch = ++decState.epoch;
+  const loadEpoch = pageState.loadEpoch;
+  const prevMode = decState.dataMode || decState.prevMode || 'peak';
   const [r, rt] = await Promise.all([
     Api.get('/idx/market/foreign-decomposition', { mode }).catch(() => null),
     Api.get('/idx/market/ownership-by-type', { mode }).catch(() => null),
   ]);
+  if (epoch !== decState.epoch || loadEpoch !== pageState.loadEpoch || !pageRootEl) return false;
   const d = r?.data || r;
   const t = rt?.data || rt;
   if (!d && !t) {
@@ -244,10 +269,12 @@ async function loadDecomposition(mode) {
     toast(decState.error, 'danger');
   } else {
     decState.error = (!d || !t) ? 'Part of the breakdown failed to load and may be missing.' : '';
-    if (d) decState.data = d;
+    if (d) { decState.data = d; decState.dataMode = mode; decState.mode = mode; }
+    else if (decState.dataMode) decState.mode = decState.dataMode;
     if (t) typeState.data = t;
   }
   decState.loading = false;
+  return true;
 }
 
 function buildDecompositionSection() {
@@ -262,7 +289,10 @@ function fillDecomposition(wrap) {
     wrap.innerHTML = '<div style="padding:var(--s-4);color:var(--c-text-3);font-size:var(--text-sm);">Loading foreign value breakdown…</div>';
     return;
   }
-  if (!d) { wrap.innerHTML = ''; return; }
+  const decErrorHtml = decState.error
+    ? `<div style="padding:var(--s-3);margin-bottom:var(--s-4);color:var(--c-warn);font-size:var(--text-sm);">${escapeHtml(decState.error)}</div>`
+    : '';
+  if (!d) { wrap.innerHTML = decErrorHtml; return; }
 
   const formatBertanda = (v) => v == null ? '-' : (v > 0 ? '+' : '') + formatNilaiSingkat(v);
   const warnaArah = (v) => v < 0 ? '#D94B4B' : v > 0 ? '#00A86B' : 'inherit';
@@ -291,7 +321,7 @@ function fillDecomposition(wrap) {
   const concPct = g.top5_concentration != null ? Math.round(g.top5_concentration * 100) + '%' : '-';
   const topSell = (g.top_net_sellers || []).map(x => escapeHtml(x.ticker)).join(', ') || '-';
 
-  wrap.innerHTML = `
+  wrap.innerHTML = decErrorHtml + `
   <div style="background:var(--c-surface);border:1px solid var(--c-border);border-radius:var(--radius);padding:var(--s-4);margin-bottom:var(--s-4);">
     <div style="font-size:var(--text-md);font-weight:700;">● Foreign Value Change Breakdown</div>
     <div style="display:flex;gap:var(--s-2);flex-wrap:wrap;margin:var(--s-3) 0 var(--s-2);">${chips}</div>
@@ -398,7 +428,8 @@ function fillDecomposition(wrap) {
     decState.loading = true;
     fillDecomposition(wrap);
     if (typeWrapEl) typeWrapEl.innerHTML = '<div style="padding:var(--s-4);color:var(--c-text-3);font-size:var(--text-sm);">Loading group breakdown…</div>';
-    await loadDecomposition(m);
+    const ok = await loadDecomposition(m);
+    if (!ok || !pageRootEl) return;
     fillDecomposition(wrap);
     if (typeWrapEl) fillByTypeSection(typeWrapEl);
   }));
@@ -599,15 +630,22 @@ function fillByTypeSection(wrap) {
 
 /* ─── Cleanup ─── */
 function cleanup() {
-  clearCharts();
   pageState.loadEpoch++;
+  decState.epoch++;
+  chartEpoch++;
+  pageState.loading = false;
+  decState.loading = false;
+  clearCharts();
   pageRootEl = null; pageRefs = {}; typeWrapEl = null;
 }
 
 /* ─── Export render ─── */
 export function render() {
+  cleanup();
   pageState.loading = false; pageState.data = null; pageState.charts = [];
-  decState.mode = 'peak'; decState.data = null; decState.loading = false;
+  pageState.loadError = ''; pageState.partialErrors = [];
+  decState.mode = 'peak'; decState.dataMode = null; decState.prevMode = null;
+  decState.data = null; decState.loading = false; decState.error = '';
   typeState.data = null;
   pageRootEl = createEl('div', { class: 'kepemilikan-page', style: { maxWidth: '900px', margin: '0 auto', padding: 'var(--s-4)' } });
   pageRefs = {};
