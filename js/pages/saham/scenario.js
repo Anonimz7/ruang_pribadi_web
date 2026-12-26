@@ -33,6 +33,8 @@ const scState = {
   factorMode: 'manual', // 'manual' | 'sub_sector'
   running: false,
   result: null,
+  epoch: 0,
+  suggestEpoch: 0,
 };
 
 let scRootEl = null;
@@ -99,12 +101,15 @@ function segmentedControl(options, current, onChange) {
 /* ─── API ─── */
 
 async function loadFactors() {
+  const epoch = scState.epoch;
   try {
     const res = await Api.get('/scenario/factors');
+    if (epoch !== scState.epoch || !scRootEl) return;
     if (!res || !Array.isArray(res.factors)) throw new Error('unexpected response (session may have expired)');
     scState.factors = res.factors;
     scState.factorsError = '';
   } catch (e) {
+    if (epoch !== scState.epoch || !scRootEl) return;
     scState.factors = [];
     scState.factorsError = e.message || String(e);
     toast('Failed to load factors: ' + scState.factorsError, 'danger');
@@ -113,13 +118,16 @@ async function loadFactors() {
 }
 
 async function loadIndices() {
+  const epoch = scState.epoch;
   try {
     const res = await Api.get('/index-saham');
+    if (epoch !== scState.epoch || !scRootEl) return;
     const list = Array.isArray(res) ? res : res?.indices;
     if (!Array.isArray(list)) throw new Error('unexpected response (session may have expired)');
     scState.indices = list;
     scState.indicesError = '';
   } catch (e) {
+    if (epoch !== scState.epoch || !scRootEl) return;
     scState.indices = [];
     scState.indicesError = e.message || String(e);
     toast('Failed to load indices: ' + scState.indicesError, 'danger');
@@ -129,30 +137,35 @@ async function loadIndices() {
 
 /* Saran mode SUB-SECTOR: single stock -> /suggest(ticker); index ->
    /suggest tiap anggota, gabung (union). Kembalikan Set factor key. */
-async function suggestFactors() {
+async function suggestFactors(epoch) {
   const keys = new Set();
+  const stale = () => epoch !== scState.suggestEpoch || !scRootEl;
   try {
     if (scState.targetKind === 'tickers') {
       const t = (scRefs.tickerInput?.value || '').trim().toUpperCase();
       if (!t) return keys;
       const res = await Api.post('/scenario/suggest', { ticker: t });
+      if (stale()) return null;
       (res?.suggested_factors || []).forEach((k) => keys.add(k));
     } else {
       const id = Number(scRefs.indexSelect?.value);
       if (!id) return keys;
       const idx = await Api.get(`/index-saham/${id}`);
+      if (stale()) return null;
       const members = (idx && idx.members) || [];
       const tickers = members.map((m) => m.ticker).filter(Boolean);
       let failed = 0;
       const results = await Promise.all(
         tickers.map((t) => Api.post('/scenario/suggest', { ticker: t })
           .catch(() => { failed++; return null; })));
+      if (stale()) return null;
       results.forEach((res) => {
         (res?.suggested_factors || []).forEach((k) => keys.add(k));
       });
       if (failed) toast(`Factor suggestions failed for ${failed} of ${tickers.length} constituents; suggestions may be incomplete.`, 'warn');
     }
   } catch (e) {
+    if (stale()) return null;
     toast('Failed to suggest factors: ' + (e.message || e), 'danger');
   }
   return keys;
@@ -160,7 +173,9 @@ async function suggestFactors() {
 
 /* Terapkan saran Sub-Sector ke checkbox faktor. */
 async function runSuggest() {
-  const keys = await suggestFactors();
+  const epoch = ++scState.suggestEpoch;
+  const keys = await suggestFactors(epoch);
+  if (!keys || epoch !== scState.suggestEpoch || !scRootEl) return;
   if (!keys.size) {
     toast('Tidak ada saran faktor untuk target ini.', 'warn');
     return;
@@ -171,6 +186,8 @@ async function runSuggest() {
 }
 
 function setTargetKind(kind, focus) {
+  // Ganti target membatalkan saran pending untuk target lama.
+  scState.suggestEpoch++;
   scState.targetKind = kind;
   if (scRefs.targetSeg) scRefs.targetSeg.set(kind);
   if (scRefs.indexSelect) scRefs.indexSelect.disabled = (kind !== 'index');
@@ -181,6 +198,9 @@ function setTargetKind(kind, focus) {
 }
 
 function setFactorMode(mode, autoSuggest) {
+  // Ganti mode membatalkan saran pending; autoSuggest di bawah memulai
+  // saran baru dengan epoch berikutnya.
+  scState.suggestEpoch++;
   scState.factorMode = mode;
   if (scRefs.modeSeg) scRefs.modeSeg.set(mode);
   if (scRefs.suggestBtn) scRefs.suggestBtn.disabled = (mode !== 'sub_sector');
@@ -190,6 +210,8 @@ function setFactorMode(mode, autoSuggest) {
 /* Isi form dari preset sebelum jalan: yang tampil = yang dijalankan,
    dan pengguna bisa mengubahnya lalu Run ulang. */
 function applyPresetToForm(preset) {
+  // Preset menimpa form: saran pending tidak boleh menimpanya balik.
+  scState.suggestEpoch++;
   const t = preset.target || {};
   if (t.index_id != null) {
     setTargetKind('index');
@@ -271,19 +293,25 @@ async function runScenario(preset) {
     toast('Jumlah simulasi harus bilangan bulat 1–10000.', 'danger');
     return;
   }
+  const epoch = scState.epoch;
+  const stale = () => epoch !== scState.epoch || !scRootEl;
   scState.running = true;
   renderRunState();
   try {
     const body = { ...target, factors, horizon_months: horizon, n_sims: nSims, seed: 42 };
     const res = await Api.post('/scenario/run', body);
+    if (stale()) return;
     if (!res || res.success === false) throw new Error(res?.message || 'empty response (session may have expired)');
     scState.result = res;
     renderResult();
   } catch (e) {
+    if (stale()) return;
     toast('Failed to run scenario: ' + (e.message || e), 'danger');
   } finally {
-    scState.running = false;
-    renderRunState();
+    if (!stale()) {
+      scState.running = false;
+      renderRunState();
+    }
   }
 }
 
@@ -325,6 +353,9 @@ function renderFactorList() {
     });
     const check = createEl('input', { type: 'checkbox' });
     check.checked = false;
+    // Centang manual membatalkan saran pending agar pilihan sendiri
+    // tidak ditimpa; set checked programatis tidak memicu event ini.
+    check.addEventListener('change', () => { scState.suggestEpoch++; });
     const label = createEl('label', { style: { flex: '1', fontSize: 'var(--text-sm)' } },
       [`${f.display_name} `, createEl('span', { style: { color: 'var(--c-text-3)' } },
         [`(${f.source} ${f.series_code})`])]);
@@ -496,6 +527,9 @@ function renderResult() {
 /* ─── Halaman ─── */
 
 export function render() {
+  cleanup(); // batalkan async mount sebelumnya (state modul bersama)
+  scState.factors = []; scState.indices = [];
+  scState.targetKind = 'index'; scState.factorMode = 'manual';
   const container = createEl('div', { class: 'scenario-page' });
   const head = createEl('div', { style: { marginBottom: 'var(--s-3)' } });
   head.appendChild(createEl('h2', {}, ['Scenario']));
@@ -536,6 +570,9 @@ export function render() {
     type: 'text', placeholder: 'Kode saham, mis. ITMG', class: 'field__input',
     style: { minWidth: '160px', textTransform: 'uppercase' }, disabled: true,
   });
+  // Ganti nilai target (index/ticker) membatalkan saran pending.
+  idxSel.addEventListener('change', () => { scState.suggestEpoch++; });
+  tickerInput.addEventListener('input', () => { scState.suggestEpoch++; });
   targetRow.appendChild(tickerInput);
   targetCard.appendChild(targetRow);
   container.appendChild(targetCard);
@@ -588,10 +625,14 @@ export function render() {
   scRefs = { indexSelect: idxSel, tickerInput, factorList, horizonInput, simsInput, runBtn, runLabel, resultWrap, factorRows: {}, targetSeg, modeSeg, suggestBtn };
   loadFactors();
   loadIndices();
+  container._cleanup = cleanup;
   return container;
 }
 
 export function cleanup() {
+  scState.epoch++;
+  scState.suggestEpoch++;
+  scState.running = false;
   scRootEl = null;
   scRefs = {};
   scState.result = null;
