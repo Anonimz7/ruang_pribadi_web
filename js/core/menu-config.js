@@ -80,10 +80,12 @@ export async function fetchMenuConfig() {
     // Item dengan inDrawer=false tidak dirender di drawer (mis. Profile
     // yang hanya dibuka lewat pop-up dari chip user di landing).
     inDrawer: app.inDrawer !== false,
-    // minTier: server otoritatif; fallback static; terakhir tier dasar (3).
+    // minTier: server otoritatif; fallback static; tidak ada
+    // keduanya = null dan canAccess menolak (E3 default-deny),
+    // bukan tier dasar yang membuka untuk guest.
     minTier: Number.isFinite(serverMinTier[app.key])
       ? serverMinTier[app.key]
-      : (Number.isFinite(app.minTier) ? app.minTier : 3),
+      : (Number.isFinite(app.minTier) ? app.minTier : null),
   }));
   return menuCache;
 }
