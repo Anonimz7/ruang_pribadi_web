@@ -19,6 +19,7 @@ export function render() {
   const state = {
     stocks: [],
     loading: true,
+    loadError: '',
     searchTerm: '',
     statusFilter: '',
     searchDebounce: null,
@@ -114,8 +115,10 @@ export function render() {
       if (state.statusFilter) params.status = state.statusFilter;
 
       const data = await Api.get('/admin/stocks/status', params);
-      state.stocks = (data && data.stocks) || [];
-      state.total = (data && data.total) || 0;
+      if (!data || !Array.isArray(data.stocks)) throw new Error('unexpected response (session may have expired)');
+      state.stocks = data.stocks;
+      state.total = data.total ?? state.stocks.length;
+      state.loadError = '';
 
       // Kalau halaman aktif melebihi total (mis. hasil filter berubah),
       // lompat balik ke halaman terakhir yang valid.
@@ -126,9 +129,11 @@ export function render() {
     } catch (e) {
       state.stocks = [];
       state.total = 0;
-      toast('Failed to load: ' + (e.message || e), { type: 'error' });
+      state.loadError = e.message || String(e);
+      toast('Failed to load: ' + state.loadError, { type: 'error' });
     }
-
+    // Bukan finally: jalur rekursi halaman-di-luar-jangkauan me-return
+    // loadStocks() dan finally akan menimpa skeleton-nya.
     state.loading = false;
     renderTable();
     renderPagination();
@@ -144,8 +149,13 @@ export function render() {
       const empty = createEl('div', { class: 'admin-stock-status__empty' }, []);
       empty.innerHTML = `
         <div class="admin-stock-status__empty-icon">${icons['shield']}</div>
-        <p style="color:var(--c-text-2);font-size:var(--text-sm);">No stocks found.</p>
+        <p style="color:${state.loadError ? 'var(--c-danger)' : 'var(--c-text-2)'};font-size:var(--text-sm);">${state.loadError ? 'Failed to load stocks.' : 'No stocks found.'}</p>
       `;
+      if (state.loadError) {
+        const retry = createEl('button', { type: 'button', class: 'btn btn--secondary btn--sm' }, ['Retry']);
+        retry.addEventListener('click', loadStocks);
+        empty.appendChild(retry);
+      }
       tableWrap.appendChild(empty);
       return;
     }
@@ -360,19 +370,27 @@ export function render() {
     content.appendChild(footer);
   }
 
+  let statusSubmitting = false;
   async function handleSave(stock, modal, select, reasonInput, isSystem) {
+    if (statusSubmitting) return;
     const reason = reasonInput.value.trim();
+    if (!['whitelist', 'blacklist'].includes(select.value)) {
+      toast('Choose a valid status (current status may be unknown)', { type: 'error' });
+      return;
+    }
     if (!reason) {
       toast('Reason is required', { type: 'error' });
       return;
     }
+    statusSubmitting = true;
     try {
-      await Api.post('/admin/stocks/status', {
+      const res = await Api.post('/admin/stocks/status', {
         ticker: stock.ticker,
         status: select.value,
         reason,
         takeover: !!isSystem,
       });
+      if (res?.success === false) throw new Error(res.message || 'request rejected');
       toast(isSystem
         ? `Status for ${stock.ticker} diambil alih sebagai blacklist manual`
         : `Status for ${stock.ticker} set successfully`, { type: 'success' });
@@ -380,17 +398,25 @@ export function render() {
       loadStocks();
     } catch (e) {
       toast('Error: ' + (e.message || e), { type: 'error' });
+    } finally {
+      statusSubmitting = false;
     }
   }
 
   async function handleReset(stock, modal) {
+    if (statusSubmitting) return;
+    if (!window.confirm(`Reset status for ${stock.ticker}?`)) return;
+    statusSubmitting = true;
     try {
-      await Api.delete(`/admin/stocks/status/${stock.ticker}`);
+      const res = await Api.delete(`/admin/stocks/status/${encodeURIComponent(stock.ticker)}`);
+      if (res?.success === false) throw new Error(res.message || 'request rejected');
       toast(`Status for ${stock.ticker} reset successfully`, { type: 'success' });
       modal.close();
       loadStocks();
     } catch (e) {
       toast('Error: ' + (e.message || e), { type: 'error' });
+    } finally {
+      statusSubmitting = false;
     }
   }
 
