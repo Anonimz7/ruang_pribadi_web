@@ -4,7 +4,6 @@ import { icons } from '../../ui/icons.js';
 import Api from '../../core/api.js';
 import { DelistedBadge, StockSectorBadge } from '../../ui/stock-widgets.js';
 import { pagerHtml, pageInfoText } from '../../ui/pagination.js';
-import { toast } from '../../ui/toast.js';
 
 export function render() {
   const state = {
@@ -16,8 +15,6 @@ export function render() {
     perPage: 20,
     total: 0,
     stocks: [],
-    loadError: '',
-    sectorsError: '',
     sectors: [],
     primaryOptions: [],
     subOptions: [],
@@ -55,14 +52,11 @@ export function render() {
     try {
       const sectors = await Api.get('/idx/sectors');
       if (epoch !== state.sectorsEpoch) return;
-      if (!Array.isArray(sectors)) throw new Error('unexpected response');
-      state.sectors = sectors;
-      state.sectorsError = '';
+      state.sectors = sectors || [];
     } catch (e) {
       if (epoch !== state.sectorsEpoch) return;
       console.error('[StockList] Failed to load sectors:', e);
       state.sectors = [];
-      state.sectorsError = e.message || String(e);
     }
     renderFilters();
   }
@@ -78,7 +72,7 @@ export function render() {
         <div class="field" style="width:140px;min-width:140px;">
           <label class="field__label">Sector</label>
           <select class="field__select" id="filter-sector">
-            <option value="">${state.sectorsError ? 'All (sectors failed to load)' : 'All'}</option>
+            <option value="">All</option>
             ${state.sectors.map(s => `<option value="${escapeHtml(s)}" ${s === state.sector ? 'selected' : ''}>${escapeHtml(s)}</option>`).join('')}
           </select>
         </div>
@@ -175,7 +169,6 @@ export function render() {
       } catch (e) {
         if (epoch !== state.subEpoch) return false;
         state.primaryOptions = [];
-        toast('Failed to load sector filters: ' + (e.message || e), { type: 'error' });
       }
     } else {
       state.primaryOptions = [];
@@ -189,7 +182,6 @@ export function render() {
       } catch (e) {
         if (epoch !== state.subEpoch) return false;
         state.subOptions = [];
-        toast('Failed to load sector filters: ' + (e.message || e), { type: 'error' });
       }
     } else {
       state.subOptions = [];
@@ -215,16 +207,17 @@ export function render() {
       };
       const data = await Api.get('/idx/stocks', params);
       if (epoch !== state.epoch) return;
-      if (!data || !Array.isArray(data.stocks)) throw new Error('unexpected response (session may have expired)');
-      state.stocks = data.stocks;
-      state.total = data.total ?? data.stocks.length;
-      state.loadError = '';
+      state.stocks = data.stocks || [];
+      state.total = data.total || 0;
     } catch (e) {
       if (epoch !== state.epoch) return;
       state.stocks = [];
       state.total = 0;
-      state.loadError = e.message || String(e);
+      tableWrap.innerHTML = `<div class="empty" style="padding:var(--s-4);color:var(--c-danger);"><p>Failed to load: ${escapeHtml(e.message || e)}</p></div>`;
+      renderPagination();
+      return;
     }
+
     renderTable();
     renderPagination();
   }
@@ -236,11 +229,9 @@ export function render() {
       tableWrap.innerHTML = `
         <div class="empty-state" style="text-align:center;padding:var(--s-6);">
           <div style="font-size:48px;margin-bottom:var(--s-4);opacity:0.3;">${icons['trending-up']}</div>
-          <p style="color:${state.loadError ? 'var(--c-danger)' : 'var(--c-text-2)'};">${state.loadError ? 'Failed to load: ' + escapeHtml(state.loadError) : 'No stocks found.'}</p>
-          ${state.loadError ? '<button type="button" class="btn btn--secondary btn--sm" id="stock-list-retry">Retry</button>' : ''}
+          <p style="color:var(--c-text-2);">No stocks found.</p>
         </div>
       `;
-      tableWrap.querySelector('#stock-list-retry')?.addEventListener('click', loadStocks);
       return;
     }
 
