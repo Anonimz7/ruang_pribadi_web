@@ -11,6 +11,8 @@ export function render() {
     uploadResult: null,
     status: null,
     statusLoading: true,
+    epoch: 0,
+    statusEpoch: 0,
   };
 
   const container = createEl('div', { class: 'admin-idx-upload' }, []);
@@ -45,11 +47,17 @@ export function render() {
 
   // ── Status card ────────────────────────────────────────────────
   async function loadStatus() {
+    const epoch = ++state.statusEpoch;
+    const pageEpoch = state.epoch;
+    const stale = () => epoch !== state.statusEpoch || pageEpoch !== state.epoch;
     state.statusLoading = true;
     renderStatus();
     try {
-      state.status = await Api.get('/idx/status');
+      const status = await Api.get('/idx/status');
+      if (stale()) return;
+      state.status = status;
     } catch {
+      if (stale()) return;
       state.status = null;
     }
     state.statusLoading = false;
@@ -175,6 +183,7 @@ export function render() {
 
   async function uploadFile() {
     if (!state.file || state.uploading) return;
+    const pageEpoch = state.epoch;
 
     state.uploading = true;
     state.uploadResult = null;
@@ -183,6 +192,7 @@ export function render() {
 
     try {
       const res = await Api.multipartPost('/idx/upload', state.file, { fieldName: 'file' });
+      if (pageEpoch !== state.epoch) return;
 
       if (res == null) {
         state.uploadResult = { success: false, message: 'Session expired. Please log in again.' };
@@ -200,10 +210,12 @@ export function render() {
         toast('Upload failed', { type: 'error' });
       }
     } catch (e) {
+      if (pageEpoch !== state.epoch) return;
       state.uploadResult = { success: false, message: e.message || String(e) };
       toast('Error: ' + (e.message || e), { type: 'error' });
     }
 
+    if (pageEpoch !== state.epoch) return;
     state.uploading = false;
     renderUpload();
     renderResult();
@@ -240,6 +252,13 @@ export function render() {
 
     resultCard.appendChild(body);
   }
+
+  container._cleanup = () => {
+    state.epoch++;
+    state.statusEpoch++;
+    state.uploading = false;
+    state.statusLoading = false;
+  };
 
   // Init
   renderStatus();

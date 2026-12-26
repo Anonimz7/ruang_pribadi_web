@@ -25,7 +25,11 @@ export function render() {
     page: 1,
     perPage: 20,
     total: 0,
+    epoch: 0,
+    loadEpoch: 0,
   };
+  const openModals = new Set();
+  const trackModal = (m) => { if (m) openModals.add(m); return m; };
 
   const container = createEl('div', { class: 'admin-stock-status' }, []);
 
@@ -101,6 +105,9 @@ export function render() {
 
   // ---- Data ----
   async function loadStocks() {
+    const epoch = ++state.loadEpoch;
+    const pageEpoch = state.epoch;
+    const stale = () => epoch !== state.loadEpoch || pageEpoch !== state.epoch;
     state.loading = true;
     renderSkeletonRows(tableWrap);
     pagination.innerHTML = '';
@@ -114,6 +121,7 @@ export function render() {
       if (state.statusFilter) params.status = state.statusFilter;
 
       const data = await Api.get('/admin/stocks/status', params);
+      if (stale()) return;
       state.stocks = (data && data.stocks) || [];
       state.total = (data && data.total) || 0;
 
@@ -124,6 +132,7 @@ export function render() {
         return loadStocks();
       }
     } catch (e) {
+      if (stale()) return;
       state.stocks = [];
       state.total = 0;
       toast('Failed to load: ' + (e.message || e), { type: 'error' });
@@ -338,7 +347,7 @@ export function render() {
 
     content.append(statusWrap, reasonWrap);
 
-    const modal = createModal({ title: `Set Status: ${stock.ticker}`, content, width: '420px' });
+    const modal = trackModal(createModal({ title: `Set Status: ${stock.ticker}`, content, width: '420px' }));
 
     // Footer: [Reset (jika ada status & bukan baris sistem)] [spacer] [Batal] [Simpan/Ambil alih]
     const footer = createEl('div', { style: { display: 'flex', gap: 'var(--s-2)', marginTop: 'var(--s-2)', alignItems: 'center' } });
@@ -366,6 +375,7 @@ export function render() {
       toast('Reason is required', { type: 'error' });
       return;
     }
+    const pageEpoch = state.epoch;
     try {
       await Api.post('/admin/stocks/status', {
         ticker: stock.ticker,
@@ -373,23 +383,28 @@ export function render() {
         reason,
         takeover: !!isSystem,
       });
+      if (pageEpoch !== state.epoch) return;
       toast(isSystem
         ? `Status for ${stock.ticker} diambil alih sebagai blacklist manual`
         : `Status for ${stock.ticker} set successfully`, { type: 'success' });
       modal.close();
       loadStocks();
     } catch (e) {
+      if (pageEpoch !== state.epoch) return;
       toast('Error: ' + (e.message || e), { type: 'error' });
     }
   }
 
   async function handleReset(stock, modal) {
+    const pageEpoch = state.epoch;
     try {
       await Api.delete(`/admin/stocks/status/${stock.ticker}`);
+      if (pageEpoch !== state.epoch) return;
       toast(`Status for ${stock.ticker} reset successfully`, { type: 'success' });
       modal.close();
       loadStocks();
     } catch (e) {
+      if (pageEpoch !== state.epoch) return;
       toast('Error: ' + (e.message || e), { type: 'error' });
     }
   }
@@ -429,7 +444,11 @@ export function render() {
   }
 
   container._cleanup = () => {
+    state.epoch++;
+    state.loadEpoch++;
     clearTimeout(state.searchDebounce);
+    openModals.forEach((m) => { try { m.close(); } catch (_) {} });
+    openModals.clear();
   };
 
   // Init

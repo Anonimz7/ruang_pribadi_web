@@ -15,6 +15,10 @@ export function render() {
     page: 1,
     period: null,
     xbrlLoading: false,
+    epoch: 0,
+    // Satu epoch bersama load/loadXbrl: intent terakhir menang utuh,
+    // jadi label periode tidak pernah menempel ke isi periode lain.
+    fetchEpoch: 0,
   };
 
   const container = createEl('div', { class: 'admin-data-monitoring' }, []);
@@ -39,35 +43,66 @@ export function render() {
 
   // ── Muat data ────────────────────────────────────────────────────
   async function load() {
+    const epoch = ++state.fetchEpoch;
+    const pageEpoch = state.epoch;
+    const stale = () => epoch !== state.fetchEpoch || pageEpoch !== state.epoch;
     state.loading = true;
+    state.xbrlLoading = false;
     state.error = null;
     state.page = 1;
     state.period = null;
     renderAll();
     try {
-      state.data = await Api.get('/data-updates/monitoring');
+      const data = await Api.get('/data-updates/monitoring');
+      if (stale()) return;
+      state.data = data;
+      // Label mengikuti periode isi yang benar-benar diterima.
+      state.period = data?.xbrl?.selected_period ?? null;
     } catch (e) {
+      if (stale()) return;
       state.data = null;
+      state.period = null;
       state.error = e.message || String(e);
       toast('Gagal memuat data pemantauan', { type: 'error' });
     }
+    if (stale()) return;
     state.loading = false;
     renderAll();
   }
 
   // Muat ulang HANYA kartu XBRL untuk periode lain (kartu lain tetap).
+  // Epoch bersama: pilihan periode membatalkan refresh penuh yang jalan,
+  // dan sebaliknya; yang kalah tidak menyentuh flag loading pemenang.
   async function loadXbrl() {
+    const epoch = ++state.fetchEpoch;
+    const pageEpoch = state.epoch;
+    const period = state.period;
+    // Intent cukup diwakili fetchEpoch: ganti periode memulai loadXbrl
+    // baru yang menaikkan epoch. Membandingkan period di sini membuat
+    // jalur sukses/gagal yang menyinkronkan state.period ke periode isi
+    // (selected_period server / isi lama) menganggap dirinya stale,
+    // sehingga xbrlLoading tidak pernah mati dan kartu stuck Memuat.
+    const stale = () => epoch !== state.fetchEpoch || pageEpoch !== state.epoch;
+    const wasLoading = state.loading;
+    state.loading = false; // refresh penuh yang dibatalkan tidak lagi pemilik flag
     state.xbrlLoading = true;
-    renderXbrl();
+    // Kartu lain kembali ke data lama, bukan spinner refresh yang batal.
+    if (wasLoading) renderAll(); else renderXbrl();
     try {
-      const q = state.period
-        ? `?period=${encodeURIComponent(state.period)}` : '';
+      const q = period
+        ? `?period=${encodeURIComponent(period)}` : '';
       const res = await Api.get('/data-updates/monitoring' + q);
+      if (stale()) return;
       if (state.data) state.data.xbrl = res.xbrl;
       else state.data = res;
+      state.period = res?.xbrl?.selected_period ?? period;
     } catch (e) {
+      if (stale()) return;
+      // Isi lama tetap tampil, label kembali ke periode isi itu.
+      state.period = state.data?.xbrl?.selected_period ?? null;
       toast('Gagal memuat data laporan keuangan', { type: 'error' });
     }
+    if (stale()) return;
     state.xbrlLoading = false;
     renderXbrl();
   }
@@ -274,6 +309,13 @@ export function render() {
     renderCommodity();
     renderBkpm();
   }
+
+  container._cleanup = () => {
+    state.epoch++;
+    state.fetchEpoch++;
+    state.loading = false;
+    state.xbrlLoading = false;
+  };
 
   // Init
   load();

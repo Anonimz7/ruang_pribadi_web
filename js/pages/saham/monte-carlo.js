@@ -213,6 +213,10 @@ export function render() {
     mode: 'semua',
     result: null,
     running: false,
+    epoch: 0,
+    runEpoch: 0,
+    ledgerEpoch: 0,
+    detailEpoch: 0,
   };
 
   const container = createEl('div', {});
@@ -546,19 +550,23 @@ export function render() {
       toast('Capital must be greater than 0', { type: 'error' });
       return;
     }
+    const epoch = ++state.runEpoch;
+    const pageEpoch = state.epoch;
+    const stale = () => epoch !== state.runEpoch || pageEpoch !== state.epoch;
     state.running = true;
     runBtn.textContent = 'Calculating…';
     runBtn.disabled = true;
     try {
+      let result;
       if (state.method === 'fundamental') {
-        state.result = await Api.post(`/index-saham/${state.indexId}/monte-carlo-fundamental`, {
+        result = await Api.post(`/index-saham/${state.indexId}/monte-carlo-fundamental`, {
           horizon_days: state.horizon,
           window: state.window,
           n_sims: state.nSims,
           capital,
         });
       } else {
-        state.result = await Api.post(`/index-saham/${state.indexId}/monte-carlo`, {
+        result = await Api.post(`/index-saham/${state.indexId}/monte-carlo`, {
           horizon_days: state.horizon,
           window: state.window,
           n_sims: state.nSims,
@@ -566,12 +574,16 @@ export function render() {
           mode: state.mode,
         });
       }
+      if (stale()) return;
+      state.result = result;
       renderResult();
       loadLedger();
     } catch (e) {
+      if (stale()) return;
       state.result = null;
       renderError(e.message || String(e));
     }
+    if (stale()) return;
     state.running = false;
     runBtn.textContent = 'Run Simulation';
     runBtn.disabled = false;
@@ -595,8 +607,12 @@ export function render() {
   };
 
   async function loadLedger() {
+    const epoch = ++state.ledgerEpoch;
+    const pageEpoch = state.epoch;
+    const stale = () => epoch !== state.ledgerEpoch || pageEpoch !== state.epoch;
     try {
       const r = await Api.get('/index-saham/monte-carlo-runs', { limit: 30 });
+      if (stale()) return;
       const runs = (r && r.runs) || [];
       ledgerListWrap.innerHTML = '';
       if (!runs.length) {
@@ -627,6 +643,7 @@ export function render() {
       tbl.appendChild(tb);
       ledgerListWrap.appendChild(tbl);
     } catch (e) {
+      if (stale()) return;
       ledgerListWrap.innerHTML = '';
       ledgerListWrap.appendChild(createEl('div', { style: { fontSize: 'var(--text-sm)', color: 'var(--c-danger)' } },
         [`Failed to load history: ${e.message || e}`]));
@@ -634,6 +651,9 @@ export function render() {
   }
 
   async function openLedgerDetail(runId) {
+    const epoch = ++state.detailEpoch;
+    const pageEpoch = state.epoch;
+    const stale = () => epoch !== state.detailEpoch || pageEpoch !== state.epoch;
     ledgerDetailWrap.innerHTML = '';
     const loading = createEl('div', { class: 'card', style: { fontSize: 'var(--text-sm)', color: 'var(--c-text-2)' } }, ['Loading run details…']);
     ledgerDetailWrap.appendChild(loading);
@@ -641,9 +661,11 @@ export function render() {
     try {
       d = await Api.get(`/index-saham/monte-carlo-runs/${runId}`);
     } catch (e) {
+      if (stale()) return;
       loading.textContent = `Failed to load details: ${e.message || e}`;
       return;
     }
+    if (stale()) return;
     ledgerDetailWrap.innerHTML = '';
     const card = createEl('div', { class: 'card' });
     const title = d.name || `Simulation ${fmtDate((d.created_at || '').slice(0, 10))}`;
@@ -698,8 +720,9 @@ export function render() {
     pinBtn.addEventListener('click', async () => {
       try {
         await Api.patch(`/index-saham/monte-carlo-runs/${runId}`, { pinned: !d.pinned });
+        if (stale()) return;
         loadLedger(); openLedgerDetail(runId);
-      } catch (e) { toast(e.message || String(e), { type: 'error' }); }
+      } catch (e) { if (!stale()) toast(e.message || String(e), { type: 'error' }); }
     });
     const nameBtn = createEl('button', { class: 'btn btn--secondary btn--sm' }, ['Name']);
     nameBtn.addEventListener('click', async () => {
@@ -707,17 +730,20 @@ export function render() {
       if (nm == null) return;
       try {
         await Api.patch(`/index-saham/monte-carlo-runs/${runId}`, { name: nm });
+        if (stale()) return;
         loadLedger(); openLedgerDetail(runId);
-      } catch (e) { toast(e.message || String(e), { type: 'error' }); }
+      } catch (e) { if (!stale()) toast(e.message || String(e), { type: 'error' }); }
     });
     const delBtn = createEl('button', { class: 'btn btn--secondary btn--sm' }, ['Delete']);
     delBtn.addEventListener('click', async () => {
       if (!window.confirm('Delete this simulation run permanently?')) return;
       try {
         await Api.delete(`/index-saham/monte-carlo-runs/${runId}`);
+        if (stale()) return;
+        state.detailEpoch++;
         ledgerDetailWrap.innerHTML = '';
         loadLedger();
-      } catch (e) { toast(e.message || String(e), { type: 'error' }); }
+      } catch (e) { if (!stale()) toast(e.message || String(e), { type: 'error' }); }
     });
     acts.appendChild(pinBtn); acts.appendChild(nameBtn); acts.appendChild(delBtn);
     card.appendChild(acts);
@@ -726,9 +752,13 @@ export function render() {
 
   // ── Muat daftar indeks + pramuat pilihan dari detail indeks ──
   (async () => {
+    const pageEpoch = state.epoch;
     try {
-      state.indices = (await Api.get('/index-saham')) || [];
+      const indices = (await Api.get('/index-saham')) || [];
+      if (pageEpoch !== state.epoch) return;
+      state.indices = indices;
     } catch (e) {
+      if (pageEpoch !== state.epoch) return;
       state.indices = [];
       toast('Failed to load the index list: ' + (e.message || e), { type: 'error' });
     }
@@ -751,6 +781,14 @@ export function render() {
     idxSel.value = state.indexId;
     loadLedger();
   })();
+
+  container._cleanup = () => {
+    state.epoch++;
+    state.runEpoch++;
+    state.ledgerEpoch++;
+    state.detailEpoch++;
+    state.running = false;
+  };
 
   return container;
 }

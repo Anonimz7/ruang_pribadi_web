@@ -13,16 +13,22 @@ import { createModal } from '../../ui/modal.js';
 // Cache akses tier: fitur yang terbuka untuk rank user saat ini
 let accessCount = 0;
 let accessTotal = 0;
+let accessEpoch = 0;
 
 async function refreshAccessData() {
+  const epoch = ++accessEpoch;
+  const token = store.token;
   try {
     const cfg = await fetchMenuConfig();
+    if (epoch !== accessEpoch || token !== store.token) return false;
     accessTotal = cfg.length;
     accessCount = cfg.filter(a => Auth.canAccess(a.key, a.minTier)).length;
   } catch {
+    if (epoch !== accessEpoch || token !== store.token) return false;
     accessCount = 0;
     accessTotal = 0;
   }
+  return true;
 }
 
 export function render() {
@@ -42,11 +48,14 @@ export function render() {
     subscribe(k, () => renderContent())
   );
 
+  let alive = true;
   container._cleanup = () => {
+    alive = false;
+    accessEpoch++;
     unsubs.forEach(u => u());
   };
 
-  refreshAccessData();
+  refreshAccessData().then((ok) => { if (ok && alive) renderContent(); });
   renderContent();
   return container;
 }
@@ -57,7 +66,9 @@ export function openProfileModal() {
     showLogin();
     return;
   }
-  refreshAccessData().then(() => {
+  const token = store.token;
+  refreshAccessData().then((ok) => {
+    if (!ok || token !== store.token) return null;
     const modal = createModal({ title: 'Profile', content: createProfileBody(), width: '480px' });
     // Tombol login dari buildLoggedOut tidak dipakai di modal (sudah login).
     return modal;
@@ -179,6 +190,7 @@ function buildPasswordCard() {
     renderBtn();
     try {
       await Auth.changePassword(op, np);
+      if (!card.isConnected) return;
       toast('Password changed successfully', { type: 'success' });
       oldInput.value = ''; newInput.value = ''; confirmInput.value = '';
       strengthText.textContent = '—';
@@ -186,10 +198,11 @@ function buildPasswordCard() {
       strengthBarFill.style.width = '0%';
       strengthBarFill.style.background = 'var(--c-text-3)';
     } catch (e) {
+      if (!card.isConnected) return;
       toast(e?.message || 'Failed to change password', { type: 'error' });
     } finally {
       changing = false;
-      renderBtn();
+      if (card.isConnected) renderBtn();
     }
   };
 

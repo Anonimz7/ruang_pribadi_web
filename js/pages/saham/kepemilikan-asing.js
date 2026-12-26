@@ -13,13 +13,22 @@ import { spinnerCardHtml } from '../../ui/loading.js';
 
 /* ─── State ─── */
 const pageState = { loading: false, data: null, charts: [], loadEpoch: 0 };
-const decState = { mode: 'peak', data: null, loading: false };
+// mode = chip terpilih; dataMode = mode milik data yang sedang tampil.
+// Keduanya hanya boleh beda selama fetch mode baru jalan; fetch gagal
+// mengembalikan chip ke dataMode agar label tidak menempel ke data lain.
+const decState = { mode: 'peak', dataMode: null, data: null, loading: false, epoch: 0 };
 const typeState = { data: null };
 
 /* ─── API ─── */
 async function loadPage() {
   // Epoch: drop results from loads superseded by navigation or a newer load.
   const epoch = ++pageState.loadEpoch;
+  // loadPage mengambil alih data decomposition (mode peak): request mode
+  // yang masih jalan dibatalkan, dan flag loading-nya harus ikut mati di
+  // sini karena handler klik-nya hanya return saat hasil dibuang — tanpa
+  // ini seksi decomposition macet "Loading…" setelah Refresh.
+  decState.epoch++;
+  decState.loading = false;
   pageState.loading = true;
   renderLoading();
   try {
@@ -39,12 +48,14 @@ async function loadPage() {
     const fs = fstruct?.data || fstruct;
     if (fs) pageState.data.structure = fs;
     const fd = fdec?.data || fdec;
-    if (fd) { decState.data = fd; decState.mode = 'peak'; }
+    if (fd) { decState.data = fd; decState.mode = 'peak'; decState.dataMode = 'peak'; }
+    else if (decState.dataMode) decState.mode = decState.dataMode;
     const ft = ftype?.data || ftype;
     if (ft) typeState.data = ft;
     pageState.loading = false;
     renderPage();
   } catch (e) {
+    if (epoch !== pageState.loadEpoch) return;
     pageState.loading = false;
     toast('Failed to load foreign ownership data: ' + (e.message || e), 'danger');
     renderLoading();
@@ -138,20 +149,30 @@ function renderPage() {
     el.appendChild(typeWrapEl);
   }
 
-  requestAnimationFrame(() => mountPageCharts());
+  const epoch = ++chartEpoch;
+  const root = pageRootEl;
+  requestAnimationFrame(() => {
+    if (epoch === chartEpoch && pageRootEl === root) mountPageCharts();
+  });
 }
 
+let chartEpoch = 0;
 async function mountPageCharts() {
   if (!pageRootEl) return;
+  const epoch = ++chartEpoch;
+  const root = pageRootEl;
   clearCharts();
   try {
     await loadApexCharts();
   } catch (e) {
-    console.error('[Kepemilikan] Failed to load chart library:', e);
+    if (epoch === chartEpoch && pageRootEl === root) {
+      console.error('[Kepemilikan] Failed to load chart library:', e);
+    }
     return;
   }
+  if (epoch !== chartEpoch || pageRootEl !== root) return;
   const d = pageState.data || {};
-  pageRootEl.querySelectorAll('.kepemilikan-page__chart').forEach(container => {
+  root.querySelectorAll('.kepemilikan-page__chart').forEach(container => {
     const type = container.dataset.chartType;
     let chart;
     try {
@@ -216,15 +237,20 @@ const DEC_PATTERN_INFO = {
   'PENGURANGAN BERTAHAP': 'Selling exceeds buying, but buying remains substantial or net selling is concentrated in few issuers — a gradual reduction, not an exodus.',
 };
 async function loadDecomposition(mode) {
+  const epoch = ++decState.epoch;
+  const loadEpoch = pageState.loadEpoch;
   const [r, rt] = await Promise.all([
     Api.get('/idx/market/foreign-decomposition', { mode }).catch(() => null),
     Api.get('/idx/market/ownership-by-type', { mode }).catch(() => null),
   ]);
+  if (epoch !== decState.epoch || loadEpoch !== pageState.loadEpoch || !pageRootEl) return false;
   const d = r?.data || r;
-  if (d) decState.data = d;
+  if (d) { decState.data = d; decState.dataMode = mode; }
+  else if (decState.dataMode) decState.mode = decState.dataMode;
   const t = rt?.data || rt;
   if (t) typeState.data = t;
   decState.loading = false;
+  return true;
 }
 
 function buildDecompositionSection() {
@@ -374,7 +400,8 @@ function fillDecomposition(wrap) {
     decState.loading = true;
     fillDecomposition(wrap);
     if (typeWrapEl) typeWrapEl.innerHTML = '<div style="padding:var(--s-4);color:var(--c-text-3);font-size:var(--text-sm);">Loading group breakdown…</div>';
-    await loadDecomposition(m);
+    const ok = await loadDecomposition(m);
+    if (!ok || !pageRootEl) return;
     fillDecomposition(wrap);
     if (typeWrapEl) fillByTypeSection(typeWrapEl);
   }));
@@ -575,15 +602,20 @@ function fillByTypeSection(wrap) {
 
 /* ─── Cleanup ─── */
 function cleanup() {
-  clearCharts();
   pageState.loadEpoch++;
+  decState.epoch++;
+  chartEpoch++;
+  pageState.loading = false;
+  decState.loading = false;
+  clearCharts();
   pageRootEl = null; pageRefs = {}; typeWrapEl = null;
 }
 
 /* ─── Export render ─── */
 export function render() {
+  cleanup();
   pageState.loading = false; pageState.data = null; pageState.charts = [];
-  decState.mode = 'peak'; decState.data = null; decState.loading = false;
+  decState.mode = 'peak'; decState.dataMode = null; decState.data = null; decState.loading = false;
   typeState.data = null;
   pageRootEl = createEl('div', { class: 'kepemilikan-page', style: { maxWidth: '900px', margin: '0 auto', padding: 'var(--s-4)' } });
   pageRefs = {};

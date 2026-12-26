@@ -181,11 +181,14 @@ function wireRemarksHistory(card, ticker) {
     list.style.display = '';
     if (res) return;
     list.innerHTML = '<div style="font-size:var(--text-xs);color:var(--c-text-2);">Loading history…</div>';
+    const epoch = stockState.loadEpoch;
     try {
       res = await fetchRemarksHistory(ticker);
+      if (epoch !== stockState.loadEpoch || !stockRootEl) return;
       start = 0;
       tampilkanRemarks();
     } catch (e) {
+      if (epoch !== stockState.loadEpoch || !stockRootEl) return;
       console.error('[Stocks] remarks history error:', e);
       res = null;
       list.innerHTML = '';
@@ -357,6 +360,7 @@ function buildCompareBiiChartApex(container, primaryData, compareData, compareTi
 const stockState = {
   searchTerm: '', searchResults: [], searching: false,
   selectedTicker: '', days: 30, analysis: null, loading: false, loadEpoch: 0,
+  searchEpoch: 0, compareEpoch: 0, chartEpoch: 0,
   foreignPos: null,
   foreignOwn: null,
   foreignAnchor: null,
@@ -370,11 +374,18 @@ const stockState = {
 
 /* ─── API ─── */
 async function jalankanPencarian(q) {
-  if (!q.trim()) { stockState.searchResults = []; return; }
+  const epoch = ++stockState.searchEpoch;
+  if (!q.trim()) {
+    stockState.searchResults = [];
+    stockState.searching = false;
+    renderSearchDropdown();
+    return;
+  }
   stockState.searching = true;
   renderSearchDropdown();
   try {
     const res = await Api.get('/idx/stocks', { q, limit: 8 });
+    if (epoch !== stockState.searchEpoch) return;
     let list = [];
     if (Array.isArray(res)) {
       list = res;
@@ -382,8 +393,13 @@ async function jalankanPencarian(q) {
       list = res.stocks;
     }
     stockState.searchResults = list.map(d => new StockListItem(d));
-  } catch (_) { stockState.searchResults = []; }
-  finally { stockState.searching = false; renderSearchDropdown(); }
+  } catch (_) {
+    if (epoch !== stockState.searchEpoch) return;
+    stockState.searchResults = [];
+  }
+  if (epoch !== stockState.searchEpoch) return;
+  stockState.searching = false;
+  renderSearchDropdown();
 }
 
 async function loadAnalysis(ticker, { keepCompare = false } = {}) {
@@ -398,25 +414,51 @@ async function loadAnalysis(ticker, { keepCompare = false } = {}) {
   stockState.foreignTypes = null;
   stockState.shareHolders = null;
   stockState.financials = null;
-  if (!keepCompare) clearCompare();
+  if (!keepCompare) {
+    clearCompare();
+  } else {
+    // Add-compare yang masih jalan hasil-nya dibuang oleh loadEpoch baru;
+    // batalkan eksplisit agar indikator loading-nya tidak tertinggal.
+    stockState.compareEpoch++;
+    stockState.compareLoading = false;
+  }
+  // Debounce pencarian yang belum meletus (mis. Enter sebelum 300ms) harus
+  // mati di sini: timer lama akan memanggil pencarian sebagai epoch baru
+  // yang sah dan membuka lagi dropdown di atas analisis.
+  clearTimeout(stockState._searchDebounce);
+  stockState._searchDebounce = null;
+  stockState.searchEpoch++; // hasil pencarian lama tidak boleh membuka lagi
+  stockState.searching = false;
   renderStatusPencarian();
+  const isCurrent = () => epoch === stockState.loadEpoch;
   try {
     const res = await Api.get(`/idx/stocks/${t}/analysis`, { days: stockState.days });
+    if (!isCurrent()) return;
     stockState.analysis = new StockAnalysis(res);
     const fp = await Api.get(`/idx/stocks/${t}/foreign-position`, { bucket: stockState.days }).catch(() => null);
+    if (!isCurrent()) return;
     stockState.foreignPos = (fp && (fp.data || fp)) || null;
     const fo = await Api.get(`/idx/stocks/${t}/foreign-ownership`).catch(() => null);
+    if (!isCurrent()) return;
     stockState.foreignOwn = (fo && (fo.data || fo)) || null;
     const fa = await Api.get(`/idx/stocks/${t}/foreign-ownership-anchored`).catch(() => null);
+    if (!isCurrent()) return;
     stockState.foreignAnchor = (fa && (fa.data || fa)) || null;
     const ft = await Api.get(`/idx/stocks/${t}/ownership-by-type`).catch(() => null);
+    if (!isCurrent()) return;
     stockState.foreignTypes = (ft && (ft.data || ft)) || null;
     const sh = await Api.get(`/idx/stocks/${t}/share-holders`).catch(() => null);
+    if (!isCurrent()) return;
     stockState.shareHolders = (sh && (sh.data || sh)) || null;
     const fin = await Api.get(`/idx/stocks/${t}/financials`).catch(() => null);
+    if (!isCurrent()) return;
     stockState.financials = (fin && (fin.data || fin)) || null;
-    for (const ct of stockState.compareTickers) { await refreshCompare(ct); }
+    for (const ct of [...stockState.compareTickers]) {
+      await refreshCompare(ct, epoch);
+      if (!isCurrent()) return;
+    }
   } catch (e) {
+    if (!isCurrent()) return;
     toast('Failed to load analysis: ' + (e.message || e), 'danger');
     console.error('[Stocks] Analysis error:', e);
   } finally {
@@ -427,33 +469,65 @@ async function loadAnalysis(ticker, { keepCompare = false } = {}) {
   }
 }
 
+// Token kepemilikan compareLoading: hanya add terakhir yang boleh
+// mematikannya di finally, agar finally request basi tidak mematikan
+// indikator request baru yang menggantikannya.
+let compareAddSeq = 0;
+
 async function addCompare(ticker) {
   const t = ticker.toUpperCase();
   if (stockState.compareTickers.includes(t)) return;
+  // compareEpoch naik saat cleanup/ganti ticker/hapus: hasil add yang
+  // datang terlambat tidak boleh menghidupkan lagi compare yang dibatalkan.
+  const addSeq = ++compareAddSeq;
+  const epoch = stockState.compareEpoch;
+  const loadEpoch = stockState.loadEpoch;
+  const isCurrent = () => epoch === stockState.compareEpoch
+    && loadEpoch === stockState.loadEpoch && !!stockRootEl;
   stockState.compareLoading = true;
   renderCompareBar();
   try {
     const res = await Api.get(`/idx/stocks/${t}/analysis`, { days: stockState.days });
+    if (!isCurrent()) return;
     const analysis = new StockAnalysis(res);
-    if (!analysis.data.length) { toast('No data for ' + t, 'warn'); stockState.compareLoading = false; renderCompareBar(); return; }
-    stockState.compareTickers.push(t);
+    if (!analysis.data.length) { toast('No data for ' + t, 'warn'); return; }
+    if (!stockState.compareTickers.includes(t)) stockState.compareTickers.push(t);
     stockState.compareData[t] = analysis.data.map(d => ({...d}));
     stockState.compareMode = true;
-  } catch (e) { toast('Failed to compare: ' + (e.message || e), 'danger'); }
-  finally { stockState.compareLoading = false; renderCompareBar(); renderAnalysis(); }
+  } catch (e) {
+    if (isCurrent()) toast('Failed to compare: ' + (e.message || e), 'danger');
+  } finally {
+    // Reset juga saat hasil dibuang sebagai basi (removeCompare/loadAnalysis
+    // sudah mereset lebih dulu, ini penjaga jalur basi lain), tetapi hanya
+    // bila tidak ada add yang lebih baru yang kini memiliki indikatornya.
+    if (addSeq === compareAddSeq) stockState.compareLoading = false;
+    if (isCurrent()) {
+      renderCompareBar(); renderAnalysis();
+    } else if (addSeq === compareAddSeq && stockRootEl) {
+      renderCompareBar();
+    }
+  }
 }
 
-async function refreshCompare(ticker) {
+async function refreshCompare(ticker, loadEpoch = stockState.loadEpoch) {
   const t = ticker.toUpperCase();
   if (!stockState.compareTickers.includes(t)) return;
+  const epoch = stockState.compareEpoch;
   try {
     const res = await Api.get(`/idx/stocks/${t}/analysis`, { days: stockState.days });
+    if (epoch !== stockState.compareEpoch || loadEpoch !== stockState.loadEpoch) return;
+    if (!stockState.compareTickers.includes(t)) return;
     const analysis = new StockAnalysis(res);
     if (analysis.data.length) stockState.compareData[t] = analysis.data.map(d => ({...d}));
   } catch (_) {}
 }
 
 function removeCompare(ticker) {
+  // Epoch naik membatalkan add-compare yang masih jalan; indikator
+  // loading-nya ikut dimatikan di sini karena finally basi tidak
+  // (dan tidak boleh) mengurusnya bila request baru sudah mulai.
+  stockState.compareEpoch++;
+  stockState.compareLoading = false;
   stockState.compareTickers = stockState.compareTickers.filter(t => t !== ticker);
   delete stockState.compareData[ticker];
   if (!stockState.compareTickers.length) stockState.compareMode = false;
@@ -461,6 +535,8 @@ function removeCompare(ticker) {
 }
 
 function clearCompare() {
+  stockState.compareEpoch++;
+  stockState.compareLoading = false;
   stockState.compareTickers = [];
   stockState.compareData = {};
   stockState.compareMode = false;
@@ -621,6 +697,8 @@ function renderCompareBar() {
 }
 
 /* ─── Compare modal ─── */
+let closeCompareModal = null;
+
 function showCompareModal() {
   if (document.querySelector('.stocks-page__compare-modal')) return;
   const overlay = createEl('div', {
@@ -639,8 +717,16 @@ function showCompareModal() {
   `;
   overlay.appendChild(sheet);
   document.body.appendChild(overlay);
+  let modalEpoch = 0;
   const tanganiTombolModalBandingkan = (e) => { if (e.key === 'Escape') tutupModalBandingkan(); };
-  const tutupModalBandingkan = () => { document.removeEventListener('keydown', tanganiTombolModalBandingkan); overlay.remove(); };
+  const tutupModalBandingkan = () => {
+    modalEpoch++;
+    clearTimeout(stockState._compareDebounce);
+    document.removeEventListener('keydown', tanganiTombolModalBandingkan);
+    overlay.remove();
+    if (closeCompareModal === tutupModalBandingkan) closeCompareModal = null;
+  };
+  closeCompareModal = tutupModalBandingkan;
   document.addEventListener('keydown', tanganiTombolModalBandingkan);
   const closeBtn = sheet.querySelector('.stocks-page__compare-close');
   if (closeBtn) on(closeBtn, 'click', tutupModalBandingkan);
@@ -649,12 +735,14 @@ function showCompareModal() {
   const resultsEl = sheet.querySelector('.stocks-page__compare-results');
   on(input, 'input', (e) => {
     const q = e.target.value;
+    const epoch = ++modalEpoch;
     if (!q.trim()) { resultsEl.innerHTML = ''; return; }
     resultsEl.innerHTML = '<div style="padding:var(--s-4);text-align:center;color:var(--c-text-3);font-size:var(--text-sm);">Searching…</div>';
     clearTimeout(stockState._compareDebounce);
     stockState._compareDebounce = setTimeout(async () => {
       try {
         const res = await Api.get('/idx/stocks', { q, limit: 8 });
+        if (epoch !== modalEpoch) return;
         let list = Array.isArray(res) ? res : (res?.stocks || []);
         const items = list.map(d => new StockListItem(d));
         if (!items.length) { resultsEl.innerHTML = '<div style="padding:var(--s-4);text-align:center;color:var(--c-text-3);font-size:var(--text-sm);">No results</div>'; return; }
@@ -672,7 +760,10 @@ function showCompareModal() {
         resultsEl.querySelectorAll('.stocks-page__compare-item').forEach(item => {
           on(item, 'click', () => { addCompare(item.dataset.ticker); tutupModalBandingkan(); });
         });
-      } catch (_) { resultsEl.innerHTML = '<div style="padding:var(--s-4);text-align:center;color:var(--c-danger);font-size:var(--text-sm);">Search failed</div>'; }
+      } catch (_) {
+        if (epoch !== modalEpoch) return;
+        resultsEl.innerHTML = '<div style="padding:var(--s-4);text-align:center;color:var(--c-danger);font-size:var(--text-sm);">Search failed</div>';
+      }
     }, 300);
   });
   input.focus();
@@ -803,7 +894,11 @@ function renderAnalysis() {
     const fin = stockState.financials;
     if (fin && fin.periods && fin.periods.length) chartsWrap.appendChild(buildFinancialSection(fin));
     el.appendChild(chartsWrap);
-    requestAnimationFrame(() => mountCharts(rawData));
+    const chartEpoch = ++stockState.chartEpoch;
+    const rootEl = stockRootEl;
+    requestAnimationFrame(() => {
+      if (chartEpoch === stockState.chartEpoch && stockRootEl === rootEl) mountCharts(rawData);
+    });
   }
 }
 
@@ -816,12 +911,15 @@ function metricCard(label, value, color) {
 
 async function mountCharts(rawData) {
   if (!stockRootEl) return;
+  const epoch = ++stockState.chartEpoch;
+  const rootEl = stockRootEl;
   clearCharts();
   try {
     await loadApexCharts();
   } catch (e) {
+    if (epoch !== stockState.chartEpoch || stockRootEl !== rootEl) return;
     console.error('[Stocks] Failed to load chart library:', e);
-    stockRootEl.querySelectorAll('.stocks-page__chart').forEach(c => {
+    rootEl.querySelectorAll('.stocks-page__chart').forEach(c => {
       c.innerHTML = `<div style="display:flex;align-items:center;justify-content:center;height:100%;color:var(--c-text-3);font-size:var(--text-sm);">
         <span style="margin-right:var(--s-2);">${icons['alert-circle']}</span> Failed to load chart library
       </div>`;
@@ -829,7 +927,8 @@ async function mountCharts(rawData) {
     return;
   }
 
-  const containers = stockRootEl.querySelectorAll('.stocks-page__chart');
+  if (epoch !== stockState.chartEpoch || stockRootEl !== rootEl) return;
+  const containers = rootEl.querySelectorAll('.stocks-page__chart');
   if (!containers.length) return;
 
   const normData = rawData.map(d => ({...d, date: normalizeDate(d.date)}));
@@ -1255,15 +1354,29 @@ function buildSummaryTable(rawData) {
 
 /* ─── Cleanup ─── */
 function cleanup() {
+  stockState.loadEpoch++;
+  stockState.searchEpoch++;
+  stockState.compareEpoch++;
+  stockState.chartEpoch++;
+  stockState.loading = false;
+  stockState.searching = false;
+  stockState.compareLoading = false;
+  if (closeCompareModal) closeCompareModal();
   clearCharts();
   if (stockState._searchDebounce) clearTimeout(stockState._searchDebounce);
   if (stockState._compareDebounce) clearTimeout(stockState._compareDebounce);
-  stockState.loadEpoch++;
   stockRootEl = null; stockRefs = {};
 }
 
 /* ─── Export render ─── */
 export function render() {
+  // Mount baru membatalkan semua async mount sebelumnya (modul di-cache router).
+  stockState.loadEpoch++;
+  stockState.searchEpoch++;
+  stockState.compareEpoch++;
+  stockState.chartEpoch++;
+  if (closeCompareModal) closeCompareModal();
+  clearCharts();
   Object.assign(stockState, {
     searchTerm: '', searchResults: [], searching: false,
     selectedTicker: '', days: 30, analysis: null, loading: false,

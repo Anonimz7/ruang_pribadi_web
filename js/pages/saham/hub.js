@@ -68,15 +68,20 @@ export function render() {
     });
   }
 
+  let epoch = 0;
   const muatGrupHub = () => {
+    const myEpoch = ++epoch;
     fetchMenuConfig()
-      .then(renderGroups)
-      .catch(() => renderGroups([]));
+      .then((menu) => { if (myEpoch === epoch) renderGroups(menu); })
+      .catch(() => { if (myEpoch === epoch) renderGroups([]); });
   };
   muatGrupHub();
 
   const unsubs = ['token', 'tier', 'rank'].map((k) => subscribe(k, muatGrupHub));
-  page._cleanup = () => unsubs.forEach((u) => u());
+  page._cleanup = () => {
+    epoch++;
+    unsubs.forEach((u) => u());
+  };
 
   return page;
 }

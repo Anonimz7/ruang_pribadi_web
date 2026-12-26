@@ -34,7 +34,7 @@ const LIST_LIMIT = 20;
 const mdState = {
   kind: 'commodity', series: [], total: 0, offset: 0,
   selected: null, points: [], status: {}, loading: false,
-  charts: [], statusEpoch: 0, seriesEpoch: 0, pricesEpoch: 0,
+  charts: [], statusEpoch: 0, seriesEpoch: 0, pricesEpoch: 0, chartEpoch: 0,
   chartRange: '5y',
 };
 
@@ -103,23 +103,30 @@ async function loadStatus() {
         renderHeader();
       }
     } catch (e) {
+      if (epoch !== mdState.statusEpoch) return;
       toast('Failed to load market data status: ' + (e.message || e), 'danger');
     }
   }
 }
 
 async function loadSeries(reset) {
+  if (!reset && mdState.loading) return; // load-more dobel = offset lompat
   const epoch = ++mdState.seriesEpoch;
   if (reset) { mdState.offset = 0; mdState.series = []; }
+  // Offset dari baris tampil; tombol lama memajukan offset lalu concat,
+  // sehingga sisa terhitung dua kali dan klik dobel melewatkan baris.
+  const offset = reset ? 0 : mdState.series.length;
+  const kind = mdState.kind;
   mdState.loading = true;
   renderSeriesList();
   try {
-    const params = { kind: mdState.kind, limit: LIST_LIMIT, offset: mdState.offset };
+    const params = { kind, limit: LIST_LIMIT, offset };
     const res = await Api.get('/market-data/series', params);
     if (epoch !== mdState.seriesEpoch) return;
     if (!res) { mdState.loading = false; return; } // 401 -> auto-logout
     mdState.total = res.total || 0;
     mdState.series = reset ? (res.items || []) : mdState.series.concat(res.items || []);
+    mdState.offset = mdState.series.length;
     mdState.loading = false;
     // Segarkan display_name seri terpilih dari daftar yang baru
     // dimuat (menutup race saat selectSeries jalan duluan).
@@ -138,6 +145,7 @@ async function loadSeries(reset) {
     }
     renderSeriesList();
   } catch (e) {
+    if (epoch !== mdState.seriesEpoch) return;
     mdState.loading = false;
     toast('Failed to load series: ' + (e.message || e), 'danger');
     renderSeriesList();
@@ -172,6 +180,7 @@ async function selectSeries(identity) {
     renderDetail();
     await mountChart();
   } catch (e) {
+    if (epoch !== mdState.pricesEpoch) return;
     toast('Failed to load prices: ' + (e.message || e), 'danger');
     renderDetail();
   }
@@ -193,18 +202,22 @@ function chartPoints() {
 
 async function mountChart() {
   if (!mdRootEl || !mdState.points.length) return;
-  const container = mdRootEl.querySelector('.market-data-page__chart');
+  const epoch = ++mdState.chartEpoch;
+  const root = mdRootEl;
+  const container = root.querySelector('.market-data-page__chart');
   if (!container) return;
   clearCharts();
   try {
     await loadApexCharts();
   } catch (e) {
+    if (epoch !== mdState.chartEpoch || mdRootEl !== root) return;
     console.error('[MarketData] Failed to load chart library:', e);
     container.innerHTML = `<div style="display:flex;align-items:center;justify-content:center;height:100%;color:var(--c-text-3);font-size:var(--text-sm);">
       <span style="margin-right:var(--s-2);">${icons['alert-circle']}</span> Failed to load chart library
     </div>`;
     return;
   }
+  if (epoch !== mdState.chartEpoch || mdRootEl !== root) return;
   try {
     const data = chartPoints().map((p) => ({ date: periodToDate(p.period), close: p.value }));
     const chart = buildLineChartApex(container, data, '#0EA5A4', {
@@ -249,6 +262,7 @@ function renderTabs() {
   el.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
     if (mdState.kind === b.dataset.kind) return;
     mdState.kind = b.dataset.kind;
+    mdState.chartEpoch++;
     mdState.selected = null;
     mdState.points = [];
     renderTabs();
@@ -288,8 +302,8 @@ function renderSeriesList() {
       <td style="text-align:right;">${escapeHtml(fmtValue(s.low))}</td>
     </tr>`;
   }).join('');
-  const more = (mdState.offset + mdState.series.length < mdState.total)
-    ? `<button type="button" class="btn btn--sm market-data-page__more">Load more (${escapeHtml(fmtPrice(mdState.total - mdState.offset - mdState.series.length))} remaining)</button>`
+  const more = (mdState.series.length < mdState.total)
+    ? `<button type="button" class="btn btn--sm market-data-page__more" ${mdState.loading ? 'disabled' : ''}>Load more (${escapeHtml(fmtPrice(mdState.total - mdState.series.length))} remaining)</button>`
     : '';
   el.innerHTML = `
     <div class="card" style="overflow-x:auto;">
@@ -302,10 +316,7 @@ function renderSeriesList() {
     selectSeries({ source: r.dataset.source, series_code: r.dataset.code, frequency: r.dataset.freq });
   }));
   const moreBtn = el.querySelector('.market-data-page__more');
-  if (moreBtn) moreBtn.addEventListener('click', () => {
-    mdState.offset += mdState.series.length;
-    loadSeries(false);
-  });
+  if (moreBtn) moreBtn.addEventListener('click', () => loadSeries(false));
 }
 
 /* Detail seri terpilih: HANYA Current / High / Low + grafik.
@@ -371,11 +382,17 @@ function cleanup() {
   mdState.statusEpoch += 1;
   mdState.seriesEpoch += 1;
   mdState.pricesEpoch += 1;
+  mdState.chartEpoch += 1;
+  mdState.loading = false;
   clearCharts();
 }
 
 /* ─── Export render ─── */
 export function render() {
+  cleanup(); // batalkan async mount sebelumnya (state modul bersama)
+  mdState.kind = 'commodity';
+  mdState.series = []; mdState.total = 0; mdState.offset = 0;
+  mdState.selected = null; mdState.points = []; mdState.status = {};
   const page = createEl('div', { class: 'market-data-page' });
 
   const head = createEl('div', { class: 'market-data-page__head' });

@@ -15,18 +15,59 @@ export function render() {
     keyConfigured: false,
     keyMasked: '',
     saving: false,
+    // Satu flag mutasi bersama Save/Sync/Test antar-tab: tidak ada dua
+    // mutasi jalan bersamaan, jadi tidak saling menimpa di server.
+    mutating: false,
+    mutationEpoch: 0,
+    // Edit belum disimpan; reload settings tidak boleh menimpanya.
+    dirty: false,
+    textareaDirty: false,
+    keyDirty: false,
     tab: 'webshare',            // 'webshare' | 'proxy' | 'log'
     testResult: null,           // POST /proxies/test
     keyTestResult: null,        // POST /proxies/webshare/test
     logLines: [],
     logFile: '',
     logsLoading: false,
+    epoch: 0,
+    settingsEpoch: 0,
+    settingsLoadingEpoch: 0,
+    settingsLoaded: false,
+    settingsError: false,
+    logsEpoch: 0,
   };
 
   const container = createEl('div', { class: 'admin-proxies' }, []);
   container.appendChild(createEl('h1', {}, ['Proxy Scraper']));
   container.appendChild(createEl('p', { style: { color: 'var(--c-text-2)', marginBottom: 'var(--s-5)' } },
     ['Proxy rotation configuration for the scraper.']));
+
+  // Banner status load settings: selama settings belum termuat Save
+  // dimatikan (textarea kosong bukan berarti daftar server kosong), dan
+  // kegagalan load tampil dengan tombol Retry, bukan diam di console.
+  const settingsBanner = createEl('div', { class: 'admin-proxies__result admin-proxies__result--err', style: { display: 'none', marginBottom: 'var(--s-4)' } });
+  const settingsBannerText = createEl('span', {}, []);
+  const settingsRetryBtn = createEl('button', { type: 'button', class: 'btn btn--secondary btn--sm' }, ['Retry']);
+  settingsRetryBtn.addEventListener('click', () => {
+    const loadSahJalan = state.settingsLoadingEpoch
+      && state.settingsLoadingEpoch === state.settingsEpoch;
+    if (state.mutating || loadSahJalan) return;
+    loadProxySettings();
+  });
+  settingsBanner.append(settingsBannerText, settingsRetryBtn);
+  container.appendChild(settingsBanner);
+
+  function renderSettingsBanner() {
+    if (state.settingsLoaded) {
+      settingsBanner.style.display = 'none';
+      return;
+    }
+    settingsBanner.style.display = '';
+    settingsBannerText.textContent = state.settingsError
+      ? 'Failed to load proxy settings. Save stays disabled until settings load successfully, so the server list cannot be overwritten by an empty form.'
+      : 'Loading proxy settings…';
+    settingsRetryBtn.style.display = state.settingsError ? '' : 'none';
+  }
 
   // ── Tabs ──
   const tabs = createEl('div', { class: 'tabs' });
@@ -55,6 +96,24 @@ export function render() {
   tabWeb.addEventListener('click', () => switchTab('webshare'));
   tabProxy.addEventListener('click', () => switchTab('proxy'));
   tabLog.addEventListener('click', () => switchTab('log'));
+
+  // Diisi di bagian BUILD; handler pane merender kedua pane lewat sini
+  // agar tombol tab sebelah ikut disabled/hidup mengikuti flag bersama.
+  let webshareCard = null;
+  let proxyCard = null;
+
+  function renderBothPanes() {
+    webshareCard?._render?.();
+    proxyCard?._render?.();
+  }
+
+  function recomputeDirty() {
+    const ta = proxyCard?.querySelector('textarea');
+    const ki = webshareCard?._keyInput;
+    state.textareaDirty = !!ta && ta.value.trim() !== (state.proxies || '').trim();
+    state.keyDirty = !!ki && ki.value.trim() !== '';
+    state.dirty = state.textareaDirty || state.keyDirty;
+  }
 
   // ═══ TAB: WEBSHARE ═════════════════════════════════════
   function buildWebsharePane() {
@@ -100,6 +159,9 @@ export function render() {
       autocomplete: 'off',
       style: { marginTop: 'var(--s-4)', fontFamily: 'var(--font-mono)', fontSize: 'var(--text-sm)' },
     });
+    keyInput.addEventListener('input', () => {
+      recomputeDirty();
+    });
     card.appendChild(keyInput);
 
     const keyHint = createEl('p', { class: 'field__hint' }, []);
@@ -113,40 +175,54 @@ export function render() {
     function renderButtons() {
       testKeyBtn.innerHTML = `${icons['key']} Test Connection`;
       syncBtn.innerHTML = `${icons['download']} Sync`;
-      syncBtn.disabled = !state.keyConfigured;
-      testKeyBtn.disabled = state.saving || testKeyBtn._busy;
-      syncBtn.disabled = state.saving || !state.keyConfigured || syncBtn._busy;
+      testKeyBtn.disabled = state.mutating || !state.settingsLoaded;
+      syncBtn.disabled = state.mutating || !state.settingsLoaded || !state.keyConfigured;
     }
     testKeyBtn.addEventListener('click', async () => {
-      testKeyBtn._busy = true;
-      renderButtons();
+      if (state.mutating || !state.settingsLoaded) return;
+      const pageEpoch = state.epoch;
+      state.mutating = true;
+      state.mutationEpoch++;
+      renderBothPanes();
       try {
         const res = await Api.post('/admin/proxies/webshare/test');
+        if (pageEpoch !== state.epoch) return;
         state.keyTestResult = res;
         if (res?.success) toast(res.message || 'API key valid', { type: 'success' });
         else toast(res?.message || 'Test failed', { type: 'error' });
       } catch (e) {
+        if (pageEpoch !== state.epoch) return;
         state.keyTestResult = { success: false, message: e.message || String(e) };
         toast('Failed to test connection: ' + (e.message || e), { type: 'error' });
       } finally {
-        testKeyBtn._busy = false;
-        renderButtons();
-        renderKeyTestResult();
+        state.mutating = false;
+        if (pageEpoch === state.epoch) {
+          renderBothPanes();
+          renderKeyTestResult();
+          pulihkanSettingsBilaPerlu();
+        }
       }
     });
 
     syncBtn.addEventListener('click', async () => {
-      syncBtn._busy = true;
-      renderButtons();
+      if (state.mutating || !state.settingsLoaded) return;
+      const pageEpoch = state.epoch;
+      state.mutating = true;
+      state.mutationEpoch++;
+      renderBothPanes();
       try {
         const res = await Api.post('/admin/proxies/webshare/sync');
+        if (pageEpoch !== state.epoch) return;
         toast(res?.message || 'Webshare proxies synced', { type: 'success' });
+        // Reload ini bagian dari mutasi Sync sendiri; loadProxySettings
+        // hanya mengabaikannya bila ada edit/mutasi baru sejak mulai.
         await loadProxySettings();
       } catch (e) {
+        if (pageEpoch !== state.epoch) return;
         toast('Failed to sync: ' + (e.message || e), { type: 'error' });
       } finally {
-        syncBtn._busy = false;
-        renderButtons();
+        state.mutating = false;
+        if (pageEpoch === state.epoch) renderBothPanes();
       }
     });
 
@@ -200,6 +276,9 @@ export function render() {
       style: { fontFamily: 'var(--font-mono)', fontSize: 'var(--text-sm)' },
     });
     textarea.value = state.proxies;
+    textarea.addEventListener('input', () => {
+      recomputeDirty();
+    });
     card.appendChild(textarea);
     card.appendChild(createEl('p', { class: 'field__hint' }, ['One proxy per line: IP:PORT or IP:PORT:USERNAME:PASSWORD']));
 
@@ -211,8 +290,11 @@ export function render() {
     function renderButtons() {
       saveBtn.innerHTML = `${icons['check']} Save`;
       testBtn.innerHTML = `${icons['refresh']} Test All`;
-      saveBtn.disabled = state.saving;
-      testBtn.disabled = state.saving;
+      // Save/Test mati sampai settings termuat: body PUT selalu membawa
+      // isi textarea, jadi Save dari form yang belum termuat (GET awal
+      // gagal/masih jalan) akan mengosongkan daftar proxy di server.
+      saveBtn.disabled = state.mutating || !state.settingsLoaded;
+      testBtn.disabled = state.mutating || !state.settingsLoaded;
       progress.style.display = state.saving ? '' : 'none';
       if (state.saving) {
         saveBtn.innerHTML = '<span class="admin-proxies__spin"></span> Saving...';
@@ -221,9 +303,13 @@ export function render() {
     }
 
     saveBtn.addEventListener('click', async () => {
-      if (state.saving) return;
+      if (state.mutating || !state.settingsLoaded) return;
+      const pageEpoch = state.epoch;
+      state.mutating = true;
+      state.mutationEpoch++;
+      state.settingsEpoch++; // GET settings yang jalan snapshot pra-save
       state.saving = true;
-      renderButtons();
+      renderBothPanes();
       try {
         const proxies = textarea.value.trim();
         // Input key tinggal di card Webshare, bukan card Proxy ini; akses
@@ -234,31 +320,55 @@ export function render() {
           proxies,
           webshare_api_key: webshareKey || null,
         });
+        if (pageEpoch !== state.epoch) return;
         state.keyConfigured = !!res?.webshare_key_configured;
-        if (webshareCard?._keyInput) webshareCard._keyInput.value = '';
+        state.proxies = proxies;
+        state.settingsLoaded = true;
+        state.settingsError = false;
+        // Edit key yang masuk selama PUT belum tersimpan; hanya kosongkan
+        // bila isinya masih persis key yang baru saja dikirim.
+        const ki = webshareCard?._keyInput;
+        if (ki && ki.value.trim() === webshareKey) ki.value = '';
+        recomputeDirty(); // edit yang masuk selama PUT tetap dirty
         toast(`${res?.proxy_count ?? 0} proxies saved`, { type: 'success' });
-        webshareCard?._render?.();
       } catch (e) {
+        if (pageEpoch !== state.epoch) return;
         toast('Failed to save: ' + (e.message || e), { type: 'error' });
       } finally {
         state.saving = false;
-        renderButtons();
+        state.mutating = false;
+        // Render kedua pane SETELAH flag turun agar Sync/Test Webshare
+        // langsung hidup lagi (termasuk alur Save key lalu Sync).
+        if (pageEpoch === state.epoch) {
+          renderBothPanes();
+          pulihkanSettingsBilaPerlu();
+        }
       }
     });
 
     testBtn.addEventListener('click', async () => {
+      if (state.mutating || !state.settingsLoaded) return;
+      const pageEpoch = state.epoch;
+      state.mutating = true;
+      state.mutationEpoch++;
       state.saving = true;
-      renderButtons();
+      renderBothPanes();
       try {
         const res = await Api.post('/admin/proxies/test');
+        if (pageEpoch !== state.epoch) return;
         state.testResult = res;
         renderTestResults();
         await state.loadLogs?.();
       } catch (e) {
+        if (pageEpoch !== state.epoch) return;
         toast('Failed to test proxies: ' + (e.message || e), { type: 'error' });
       } finally {
         state.saving = false;
-        renderButtons();
+        state.mutating = false;
+        if (pageEpoch === state.epoch) {
+          renderBothPanes();
+          pulihkanSettingsBilaPerlu();
+        }
       }
     });
 
@@ -365,13 +475,18 @@ export function render() {
     }
 
     async function loadLogs() {
+      const epoch = ++state.logsEpoch;
+      const pageEpoch = state.epoch;
+      const stale = () => epoch !== state.logsEpoch || pageEpoch !== state.epoch;
       state.logsLoading = true;
       renderIsiLog();
       try {
         const res = await Api.get('/admin/proxies/logs', { lines: 120 });
+        if (stale()) return;
         state.logLines = Array.isArray(res?.lines) ? res.lines : [];
         state.logFile = res?.current_file || '';
       } catch (e) {
+        if (stale()) return;
         state.logLines = [];
         state.logFile = '';
       }
@@ -384,35 +499,98 @@ export function render() {
   }
 
   // ═══ BUILD ═════════════════════════════════════════════
-  const webshareCard = buildWebsharePane();
-  const proxyCard = buildProxyPane(webshareCard);
+  webshareCard = buildWebsharePane();
+  proxyCard = buildProxyPane(webshareCard);
   const logPane = buildLogPane();
   paneWeb.appendChild(webshareCard);
   paneProxy.appendChild(proxyCard);
   paneLog.appendChild(logPane);
 
   async function loadProxySettings() {
+    const epoch = ++state.settingsEpoch;
+    const pageEpoch = state.epoch;
+    const mutationEpoch = state.mutationEpoch;
+    // Hanya load yang lebih baru / cleanup / Save (settingsEpoch naik)
+    // yang membatalkan hasil ini. Edit atau Test selama GET awal tidak
+    // lagi membuang settings permanen: hasil diterapkan selektif di
+    // bawah, menjaga field yang sedang diedit.
+    const stale = () => epoch !== state.settingsEpoch || pageEpoch !== state.epoch;
+    state.settingsLoadingEpoch = epoch;
+    state.settingsError = false;
     container.classList.add('admin-proxies--loading');
+    if (pageEpoch === state.epoch) {
+      renderSettingsBanner();
+      renderBothPanes();
+    }
     try {
       const res = await Api.get('/admin/proxies');
+      if (stale()) return;
+      recomputeDirty();
       state.proxies = res?.proxies || '';
       state.keyConfigured = !!res?.webshare_key_configured;
       state.keyMasked = res?.webshare_key_masked || '';
-      state.testResult = null;
-      state.keyTestResult = null;
+      state.settingsLoaded = true;
+      state.settingsError = false;
+      // Test yang jalan selama GET hasilnya lebih baru dari snapshot ini.
+      if (mutationEpoch === state.mutationEpoch) {
+        state.testResult = null;
+        state.keyTestResult = null;
+      }
+      // Textarea hanya diisi ulang bila tidak sedang diedit; edit yang
+      // belum disimpan tetap tampil dan terhitung dirty terhadap
+      // baseline server yang baru.
+      if (!state.textareaDirty) {
+        proxyCard.querySelector('textarea').value = state.proxies;
+      }
     } catch (e) {
-      console.error('[Proxies] Failed to load settings:', e);
+      if (stale()) return;
+      // Kegagalan load tidak boleh diam: tanpa ini halaman tampak setup
+      // baru dan Save berikutnya mengosongkan daftar server. Banner +
+      // Retry memberi jalan pulih tanpa keluar-masuk halaman, termasuk
+      // bila mutasi selesai sebelum GET ini gagal.
+      state.settingsError = !state.settingsLoaded;
+      toast((state.settingsLoaded ? 'Failed to reload proxy settings: ' : 'Failed to load proxy settings: ')
+        + (e.message || e), { type: 'error' });
+    } finally {
+      // Kelas loading milik load terakhir yang mulai; load yang
+      // dibatalkan Save tetap melepasnya, load lama tidak melepas
+      // milik load yang lebih baru.
+      if (state.settingsLoadingEpoch === epoch) {
+        state.settingsLoadingEpoch = 0;
+        if (pageEpoch === state.epoch) container.classList.remove('admin-proxies--loading');
+      }
     }
-    container.classList.remove('admin-proxies--loading');
+    if (stale()) return;
+    renderSettingsBanner();
     webshareCard._render();
-    proxyCard.querySelector('textarea').value = state.proxies;
+    recomputeDirty();
     proxyCard._render();
     proxyCard._renderResults();
   }
 
-  container._cleanup = () => {};
+  // Settings awal bisa terbuang bila Save membatalkan GET-nya atau GET
+  // gagal sebelum mutasi pertama selesai; muat ulang sekali di sini
+  // agar masked key/status tidak kosong sampai keluar-masuk halaman.
+  // Load yang masih sah dan jalan dibiarkan menerapkan hasilnya sendiri.
+  function pulihkanSettingsBilaPerlu() {
+    const loadSahJalan = state.settingsLoadingEpoch
+      && state.settingsLoadingEpoch === state.settingsEpoch;
+    if (!state.settingsLoaded && !loadSahJalan) loadProxySettings();
+  }
 
-  // Init
+  container._cleanup = () => {
+    state.epoch++;
+    state.settingsEpoch++;
+    state.logsEpoch++;
+    state.saving = false;
+    state.mutating = false;
+    state.logsLoading = false;
+  };
+
+  // Init: render dulu agar tombol langsung disabled selama settings
+  // belum termuat, bukan menunggu GET pertama selesai.
+  renderSettingsBanner();
+  renderBothPanes();
   loadProxySettings();
 
   return container;
