@@ -12,6 +12,8 @@ export function render() {
     status: null,
     statusLoading: true,
     statusError: '',
+    epoch: 0,
+    statusEpoch: 0,
   };
 
   const container = createEl('div', { class: 'admin-idx-upload' }, []);
@@ -64,19 +66,27 @@ export function render() {
 
   // ── Status card ────────────────────────────────────────────────
   async function loadStatus() {
+    const epoch = ++state.statusEpoch;
+    const pageEpoch = state.epoch;
+    const stale = () => epoch !== state.statusEpoch || pageEpoch !== state.epoch;
     state.statusLoading = true;
     state.statusError = '';
     renderStatus();
     try {
       const res = await Api.get('/idx/status');
+      if (stale()) return;
       if (!res || typeof res !== 'object') throw new Error('empty response (session may have expired)');
       state.status = res;
     } catch (e) {
+      if (stale()) return;
       state.status = null;
       state.statusError = e.message || String(e);
     } finally {
-      state.statusLoading = false;
-      renderStatus();
+      // Load basi tidak boleh mematikan spinner/render milik load pemenang.
+      if (!stale()) {
+        state.statusLoading = false;
+        renderStatus();
+      }
     }
   }
 
@@ -199,6 +209,7 @@ export function render() {
 
   async function uploadFile() {
     if (!state.file || state.uploading) return;
+    const pageEpoch = state.epoch;
 
     state.uploading = true;
     state.uploadResult = null;
@@ -207,6 +218,7 @@ export function render() {
 
     try {
       const res = await Api.multipartPost('/idx/upload', state.file, { fieldName: 'file' });
+      if (pageEpoch !== state.epoch) return;
 
       if (res == null) {
         state.uploadResult = { success: false, message: 'Session expired. Please log in again.' };
@@ -224,10 +236,12 @@ export function render() {
         toast('Upload failed', { type: 'error' });
       }
     } catch (e) {
+      if (pageEpoch !== state.epoch) return;
       state.uploadResult = { success: false, message: e.message || String(e) };
       toast('Error: ' + (e.message || e), { type: 'error' });
     }
 
+    if (pageEpoch !== state.epoch) return;
     state.uploading = false;
     renderUpload();
     renderResult();
@@ -264,6 +278,13 @@ export function render() {
 
     resultCard.appendChild(body);
   }
+
+  container._cleanup = () => {
+    state.epoch++;
+    state.statusEpoch++;
+    state.uploading = false;
+    state.statusLoading = false;
+  };
 
   // Init
   renderStatus();
