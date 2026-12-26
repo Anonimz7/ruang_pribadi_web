@@ -34,9 +34,7 @@ const state = {
   total: 0,
   offset: 0,
   summaryPage: 1,
-  loading: true,
-  loadError: '',
-  breakdownError: '',
+  loading: false,
   charts: [],
   periodsEpoch: 0,
   breakdownEpoch: 0,
@@ -49,8 +47,7 @@ let refs = {};
 /* Rp juta -> Rp triliun (titik desimal). Nilai di bawah Rp 0.01 T
    ditampilkan dalam Rp miliar (M) atau Rp juta (jt) agar tetap terbaca. */
 function fmtT(juta) {
-  if (juta == null || juta === '' || !Number.isFinite(Number(juta))) return '-';
-  juta = Number(juta);
+  if (juta == null) return '-';
   const t = juta / 1e6;
   if (t >= 0.01) return t.toFixed(2);
   const m = juta / 1e3;
@@ -74,33 +71,21 @@ function clearCharts() {
 
 async function loadPeriods() {
   const epoch = ++state.periodsEpoch;
-  state.loading = true;
-  state.loadError = '';
-  renderHeader();
-  renderBody();
   try {
     const res = await Api.get('/bkpm/periods');
     if (epoch !== state.periodsEpoch || !rootEl) return;
-    if (!res || !Array.isArray(res.periods)) throw new Error('respons tidak terduga (sesi mungkin berakhir)');
-    state.periods = res.periods;
+    state.periods = res.periods || [];
     state.latest = res.latest_period || null;
     if (!state.period) state.period = state.latest;
     if (!state.periodTo) state.periodTo = state.latest;
-    state.loadError = '';
   } catch (e) {
     if (epoch !== state.periodsEpoch || !rootEl) return;
-    state.loadError = e.message || String(e);
     toast('Gagal memuat data BKPM', { type: 'error' });
-  } finally {
-    // Load basi tidak boleh mematikan loading load baru / render / mount chart.
-    if (epoch === state.periodsEpoch && rootEl) {
-      state.loading = false;
-      renderHeader();
-      renderPeriodSelect();
-      renderBody();
-      mountChart();
-    }
   }
+  renderHeader();
+  renderPeriodSelect();
+  renderBody();
+  mountChart();
 }
 
 async function loadBreakdown(reset) {
@@ -113,8 +98,7 @@ async function loadBreakdown(reset) {
     state.offset = 0;
     state.total = 0;
   }
-  state.breakdownError = '';
-  if (!state.period) { state.loading = false; renderBody(); return; }
+  if (!state.period) { state.loading = false; return; }
   // Offset diturunkan dari baris yang sudah tampil, bukan state.offset
   // yang dimajukan tombol: cara lama menghitung offset dua kali
   // (shown = offset + items.length) sehingga sisa/load-more salah.
@@ -131,20 +115,16 @@ async function loadBreakdown(reset) {
       limit: LIST_LIMIT, offset,
     });
     if (epoch !== state.breakdownEpoch || !rootEl) return;
-    if (!res || !Array.isArray(res.items)) throw new Error('respons tidak terduga');
-    state.total = res.total ?? res.items.length;
-    state.items = reset ? res.items : state.items.concat(res.items);
+    state.total = res.total || 0;
+    state.items = reset ? (res.items || []) : state.items.concat(res.items || []);
     state.offset = state.items.length;
   } catch (e) {
     if (epoch !== state.breakdownEpoch || !rootEl) return;
-    state.breakdownError = e.message || String(e);
     toast('Gagal memuat rincian BKPM', { type: 'error' });
-  } finally {
-    if (epoch === state.breakdownEpoch && rootEl) {
-      state.loading = false;
-      renderBody();
-    }
   }
+  if (epoch !== state.breakdownEpoch) return;
+  state.loading = false;
+  renderBody();
 }
 
 async function mountChart() {
@@ -167,9 +147,8 @@ async function mountChart() {
   if (epoch !== state.chartEpoch || rootEl !== root || state.tab !== 'summary') return;
   try {
     const data = state.periods
-      .filter((p) => p.total != null && Number.isFinite(Number(p.total)))
-      .map((p) => ({ date: periodToDate(p.period), close: Number(p.total) / 1e6 }))
-      .filter((d) => d.date);
+      .map((p) => ({ date: periodToDate(p.period), close: p.total / 1e6 }))
+      .filter((d) => d.date && d.close != null);
     const chart = buildLineChartApex(container, data, '#0EA5A4', {
       height: 260, name: 'Total (Rp T)',
     });
@@ -195,7 +174,7 @@ function renderHeader() {
     <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:var(--s-3);">
       <div>
         <h1 style="margin:0;">BKPM — Realisasi Investasi</h1>
-        <div style="font-size:var(--text-sm);color:var(--c-text-3);margin-top:4px;">${n ? `${n} triwulan · ${escapeHtml(first)} – ${escapeHtml(last)}` : state.loadError ? 'Gagal memuat data' : state.loading ? 'Memuat…' : 'Belum ada data'}</div>
+        <div style="font-size:var(--text-sm);color:var(--c-text-3);margin-top:4px;">${n ? `${n} triwulan · ${escapeHtml(first)} – ${escapeHtml(last)}` : 'Memuat…'}</div>
       </div>
     </div>`;
 }
@@ -285,9 +264,7 @@ function renderSummary(el) {
   }
   if (state.periods.length === 0) {
     el.innerHTML = `<div class="card" style="padding:var(--s-6);text-align:center;">
-      <div style="font-size:var(--text-sm);color:${state.loadError ? 'var(--c-danger)' : 'var(--c-text-3)'};">${state.loadError ? 'Gagal memuat data BKPM: ' + escapeHtml(state.loadError) : 'Belum ada data BKPM.'}</div>
-      ${state.loadError ? '<button type="button" class="btn btn--secondary btn--sm bkpm-page__retry" style="margin-top:var(--s-3);">Coba lagi</button>' : ''}</div>`;
-    el.querySelector('.bkpm-page__retry')?.addEventListener('click', loadPeriods);
+      <div style="font-size:var(--text-sm);color:var(--c-text-3);">Belum ada data BKPM.</div></div>`;
     return;
   }
   // Nomor halaman (hemat DOM saat triwulan bertambah).
@@ -347,9 +324,7 @@ function renderBreakdown(el) {
   }
   if (state.items.length === 0) {
     el.innerHTML = `<div class="card" style="padding:var(--s-6);text-align:center;">
-      <div style="font-size:var(--text-sm);color:${state.breakdownError ? 'var(--c-danger)' : 'var(--c-text-3)'};">${state.breakdownError ? 'Gagal memuat rincian: ' + escapeHtml(state.breakdownError) : 'Tidak ada data untuk periode ini.'}</div>
-      ${state.breakdownError ? '<button type="button" class="btn btn--secondary btn--sm bkpm-page__retry" style="margin-top:var(--s-3);">Coba lagi</button>' : ''}</div>`;
-    el.querySelector('.bkpm-page__retry')?.addEventListener('click', () => loadBreakdown(true));
+      <div style="font-size:var(--text-sm);color:var(--c-text-3);">Tidak ada data untuk periode ini.</div></div>`;
     return;
   }
   const head = isCountry
@@ -395,7 +370,6 @@ export function render() {
   state.tab = 'summary'; state.period = null; state.periodTo = null;
   state.periods = []; state.latest = null; state.items = [];
   state.total = 0; state.offset = 0; state.summaryPage = 1;
-  state.loading = true; state.loadError = ''; state.breakdownError = '';
   const page = createEl('div', { class: 'bkpm-page' });
 
   const head = createEl('div', { class: 'bkpm-page__head' });
