@@ -175,6 +175,8 @@ async function runSuggest() {
 }
 
 function setTargetKind(kind, focus) {
+  // Ganti target membatalkan saran pending untuk target lama.
+  scState.suggestEpoch++;
   scState.targetKind = kind;
   if (scRefs.targetSeg) scRefs.targetSeg.set(kind);
   if (scRefs.indexSelect) scRefs.indexSelect.disabled = (kind !== 'index');
@@ -185,6 +187,9 @@ function setTargetKind(kind, focus) {
 }
 
 function setFactorMode(mode, autoSuggest) {
+  // Ganti mode membatalkan saran pending; autoSuggest di bawah memulai
+  // saran baru dengan epoch berikutnya.
+  scState.suggestEpoch++;
   scState.factorMode = mode;
   if (scRefs.modeSeg) scRefs.modeSeg.set(mode);
   if (scRefs.suggestBtn) scRefs.suggestBtn.disabled = (mode !== 'sub_sector');
@@ -194,6 +199,8 @@ function setFactorMode(mode, autoSuggest) {
 /* Isi form dari preset sebelum jalan: yang tampil = yang dijalankan,
    dan pengguna bisa mengubahnya lalu Run ulang. */
 function applyPresetToForm(preset) {
+  // Preset menimpa form: saran pending tidak boleh menimpanya balik.
+  scState.suggestEpoch++;
   const t = preset.target || {};
   if (t.index_id != null) {
     setTargetKind('index');
@@ -319,6 +326,9 @@ function renderFactorList() {
     });
     const check = createEl('input', { type: 'checkbox' });
     check.checked = false;
+    // Centang manual membatalkan saran pending agar pilihan sendiri
+    // tidak ditimpa; set checked programatis tidak memicu event ini.
+    check.addEventListener('change', () => { scState.suggestEpoch++; });
     const label = createEl('label', { style: { flex: '1', fontSize: 'var(--text-sm)' } },
       [`${f.display_name} `, createEl('span', { style: { color: 'var(--c-text-3)' } },
         [`(${f.source} ${f.series_code})`])]);
@@ -533,6 +543,9 @@ export function render() {
     type: 'text', placeholder: 'Kode saham, mis. ITMG', class: 'field__input',
     style: { minWidth: '160px', textTransform: 'uppercase' }, disabled: true,
   });
+  // Ganti nilai target (index/ticker) membatalkan saran pending.
+  idxSel.addEventListener('change', () => { scState.suggestEpoch++; });
+  tickerInput.addEventListener('input', () => { scState.suggestEpoch++; });
   targetRow.appendChild(tickerInput);
   targetCard.appendChild(targetRow);
   container.appendChild(targetCard);
