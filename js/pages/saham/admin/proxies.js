@@ -23,7 +23,6 @@ export function render() {
     dirty: false,
     textareaDirty: false,
     keyDirty: false,
-    editEpoch: 0,
     tab: 'webshare',            // 'webshare' | 'proxy' | 'log'
     testResult: null,           // POST /proxies/test
     keyTestResult: null,        // POST /proxies/webshare/test
@@ -33,6 +32,7 @@ export function render() {
     epoch: 0,
     settingsEpoch: 0,
     settingsLoadingEpoch: 0,
+    settingsLoaded: false,
     logsEpoch: 0,
   };
 
@@ -132,7 +132,6 @@ export function render() {
       style: { marginTop: 'var(--s-4)', fontFamily: 'var(--font-mono)', fontSize: 'var(--text-sm)' },
     });
     keyInput.addEventListener('input', () => {
-      state.editEpoch++;
       recomputeDirty();
     });
     card.appendChild(keyInput);
@@ -172,6 +171,7 @@ export function render() {
         if (pageEpoch === state.epoch) {
           renderBothPanes();
           renderKeyTestResult();
+          pulihkanSettingsBilaPerlu();
         }
       }
     });
@@ -249,7 +249,6 @@ export function render() {
     });
     textarea.value = state.proxies;
     textarea.addEventListener('input', () => {
-      state.editEpoch++;
       recomputeDirty();
     });
     card.appendChild(textarea);
@@ -293,7 +292,10 @@ export function render() {
         if (pageEpoch !== state.epoch) return;
         state.keyConfigured = !!res?.webshare_key_configured;
         state.proxies = proxies;
-        if (webshareCard?._keyInput) webshareCard._keyInput.value = '';
+        // Edit key yang masuk selama PUT belum tersimpan; hanya kosongkan
+        // bila isinya masih persis key yang baru saja dikirim.
+        const ki = webshareCard?._keyInput;
+        if (ki && ki.value.trim() === webshareKey) ki.value = '';
         recomputeDirty(); // edit yang masuk selama PUT tetap dirty
         toast(`${res?.proxy_count ?? 0} proxies saved`, { type: 'success' });
       } catch (e) {
@@ -304,7 +306,10 @@ export function render() {
         state.mutating = false;
         // Render kedua pane SETELAH flag turun agar Sync/Test Webshare
         // langsung hidup lagi (termasuk alur Save key lalu Sync).
-        if (pageEpoch === state.epoch) renderBothPanes();
+        if (pageEpoch === state.epoch) {
+          renderBothPanes();
+          pulihkanSettingsBilaPerlu();
+        }
       }
     });
 
@@ -327,7 +332,10 @@ export function render() {
       } finally {
         state.saving = false;
         state.mutating = false;
-        if (pageEpoch === state.epoch) renderBothPanes();
+        if (pageEpoch === state.epoch) {
+          renderBothPanes();
+          pulihkanSettingsBilaPerlu();
+        }
       }
     });
 
@@ -469,24 +477,32 @@ export function render() {
     const epoch = ++state.settingsEpoch;
     const pageEpoch = state.epoch;
     const mutationEpoch = state.mutationEpoch;
-    const editEpoch = state.editEpoch;
-    const dirtyAtStart = state.dirty;
-    // Abaikan hasil bila sejak mulai ada mutasi baru atau edit belum
-    // disimpan; snapshot lama tidak boleh menimpa keduanya. Reload
-    // dari Sync sendiri lolos karena mutasinya mulai sebelum load ini.
-    const stale = () => epoch !== state.settingsEpoch || pageEpoch !== state.epoch
-      || mutationEpoch !== state.mutationEpoch
-      || editEpoch !== state.editEpoch || dirtyAtStart || state.dirty;
+    // Hanya load yang lebih baru / cleanup / Save (settingsEpoch naik)
+    // yang membatalkan hasil ini. Edit atau Test selama GET awal tidak
+    // lagi membuang settings permanen: hasil diterapkan selektif di
+    // bawah, menjaga field yang sedang diedit.
+    const stale = () => epoch !== state.settingsEpoch || pageEpoch !== state.epoch;
     state.settingsLoadingEpoch = epoch;
     container.classList.add('admin-proxies--loading');
     try {
       const res = await Api.get('/admin/proxies');
       if (stale()) return;
+      recomputeDirty();
       state.proxies = res?.proxies || '';
       state.keyConfigured = !!res?.webshare_key_configured;
       state.keyMasked = res?.webshare_key_masked || '';
-      state.testResult = null;
-      state.keyTestResult = null;
+      state.settingsLoaded = true;
+      // Test yang jalan selama GET hasilnya lebih baru dari snapshot ini.
+      if (mutationEpoch === state.mutationEpoch) {
+        state.testResult = null;
+        state.keyTestResult = null;
+      }
+      // Textarea hanya diisi ulang bila tidak sedang diedit; edit yang
+      // belum disimpan tetap tampil dan terhitung dirty terhadap
+      // baseline server yang baru.
+      if (!state.textareaDirty) {
+        proxyCard.querySelector('textarea').value = state.proxies;
+      }
     } catch (e) {
       if (stale()) return;
       console.error('[Proxies] Failed to load settings:', e);
@@ -501,10 +517,19 @@ export function render() {
     }
     if (stale()) return;
     webshareCard._render();
-    proxyCard.querySelector('textarea').value = state.proxies;
     recomputeDirty();
     proxyCard._render();
     proxyCard._renderResults();
+  }
+
+  // Settings awal bisa terbuang bila Save membatalkan GET-nya atau GET
+  // gagal sebelum mutasi pertama selesai; muat ulang sekali di sini
+  // agar masked key/status tidak kosong sampai keluar-masuk halaman.
+  // Load yang masih sah dan jalan dibiarkan menerapkan hasilnya sendiri.
+  function pulihkanSettingsBilaPerlu() {
+    const loadSahJalan = state.settingsLoadingEpoch
+      && state.settingsLoadingEpoch === state.settingsEpoch;
+    if (!state.settingsLoaded && !loadSahJalan) loadProxySettings();
   }
 
   container._cleanup = () => {
