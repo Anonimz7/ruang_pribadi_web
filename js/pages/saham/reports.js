@@ -87,6 +87,17 @@ export function render() {
     // tidak boleh diterapkan walau epoch saat GET mulai masih sama.
     togglePending: 0,
     hourPending: 0,
+    // Nilai terkonfirmasi terakhir per field + rantai PUT pending.
+    // Rollback tidak boleh ke nilai optimistis sebelumnya (jam 7→9→11
+    // dengan kedua PUT gagal harus kembali 7, bukan 9): UI dihitung
+    // ulang dari pending tersisa, atau nilai terkonfirmasi bila habis.
+    // PUT preferensi juga diserialisasi lewat prefQueue agar urutan
+    // sampai di server sama dengan urutan klik.
+    confirmedAutoSend: false,
+    confirmedSendHour: null,
+    pendingPrefs: [],
+    prefSeq: 0,
+    prefQueue: Promise.resolve(),
   };
 
   function loadCollapsed() {
@@ -324,61 +335,86 @@ export function render() {
   }
 
   // ── Actions ──
-  async function toggleAutoSend() {
-    const epoch = ++state.toggleEpoch;
-    const pageEpoch = state.epoch;
-    const stale = () => epoch !== state.toggleEpoch || pageEpoch !== state.epoch;
-    const val = !state.autoSend;
-    state.autoSend = val;
-    if (val && state.sendHour == null) {
-      state.sendHour = 7;
-      state.hourEpoch++; // jam default ini ikut dikirim; GET basi jangan menimpanya
+  // UI preferensi = nilai pending terakhir per field, atau nilai
+  // terkonfirmasi terakhir bila tidak ada pending untuk field itu.
+  function recomputePrefUi() {
+    let autoSend = state.confirmedAutoSend;
+    let sendHour = state.confirmedSendHour;
+    for (const op of state.pendingPrefs) {
+      if ('autoSend' in op) autoSend = op.autoSend;
+      if ('sendHour' in op) sendHour = op.sendHour;
     }
-    // PUT ini ikut mengirim jam saat menyalakan; tandai keduanya pending.
-    const sendsHour = val && state.sendHour != null;
-    state.togglePending++;
-    if (sendsHour) state.hourPending++;
-    renderLastCard();
-    try {
-      // Backend membaca auto_send sebagai query param (bukan body)
-      let url = '/reports/preferences?auto_send=' + val;
-      if (val && state.sendHour != null) url += '&report_send_hour=' + state.sendHour;
-      await Api.put(url);
-      if (stale()) return;
-      toast(val ? 'Auto-send enabled' : 'Auto-send disabled', { type: 'success' });
-    } catch (e) {
-      if (stale()) return;
-      state.autoSend = !val;
-      renderLastCard();
-      toast('Failed to save preferences: ' + (e.message || e), { type: 'error' });
-    } finally {
-      state.togglePending--;
-      if (sendsHour) state.hourPending--;
-    }
+    state.autoSend = autoSend;
+    state.sendHour = sendHour;
   }
 
-  async function saveSendHour(hourEl) {
-    const epoch = ++state.hourEpoch;
-    const pageEpoch = state.epoch;
-    const stale = () => epoch !== state.hourEpoch || pageEpoch !== state.epoch;
-    const val = parseInt(hourEl.value, 10);
-    const prevHour = state.sendHour;
-    state.sendHour = val;
-    state.hourPending++;
-    try {
-      await Api.put('/reports/preferences?report_send_hour=' + val);
-      if (stale()) return;
-      toast('Send hour: ' + String(val).padStart(2, '0') + ':00', { type: 'success' });
-    } catch (e) {
-      if (stale()) return;
-      // Rollback seperti toggle: UI tidak boleh menampilkan jam yang
-      // tidak tersimpan di server.
-      state.sendHour = prevHour;
-      renderLastCard();
-      toast('Failed to save hour: ' + (e.message || e), { type: 'error' });
-    } finally {
-      state.hourPending--;
+  // Antrekan satu PUT preferensi (snapshot field yang dikirim op ini).
+  // Sukses mengonfirmasi field op; gagal membuang op dari rantai lalu
+  // UI dihitung ulang, jadi rollback selalu ke nilai terkonfirmasi /
+  // pending tersisa, bukan nilai optimistis yang belum terkonfirmasi.
+  function enqueuePref(op, pageEpoch, successMsg) {
+    op.id = ++state.prefSeq;
+    state.pendingPrefs.push(op);
+    state.togglePending += 'autoSend' in op ? 1 : 0;
+    state.hourPending += 'sendHour' in op ? 1 : 0;
+    recomputePrefUi();
+    renderLastCard();
+    const jalankan = async () => {
+      try {
+        // Backend membaca preferensi sebagai query param (bukan body)
+        const params = [];
+        if ('autoSend' in op) params.push('auto_send=' + op.autoSend);
+        if ('sendHour' in op && op.sendHour != null) params.push('report_send_hour=' + op.sendHour);
+        await Api.put('/reports/preferences?' + params.join('&'));
+        if ('autoSend' in op) state.confirmedAutoSend = op.autoSend;
+        if ('sendHour' in op) state.confirmedSendHour = op.sendHour;
+        state.pendingPrefs = state.pendingPrefs.filter(o => o !== op);
+        recomputePrefUi();
+        if (pageEpoch === state.epoch) {
+          renderLastCard();
+          // Toast hanya dari op terakhir; op lama yang disalip klik
+          // berikutnya tidak perlu mengumumkan hasil antaranya.
+          if (!state.pendingPrefs.some(o => o.id > op.id)) {
+            toast(successMsg, { type: 'success' });
+          }
+        }
+      } catch (e) {
+        state.pendingPrefs = state.pendingPrefs.filter(o => o !== op);
+        recomputePrefUi();
+        if (pageEpoch === state.epoch) {
+          renderLastCard();
+          if (!state.pendingPrefs.some(o => o.id > op.id)) {
+            toast('Failed to save preferences: ' + (e.message || e), { type: 'error' });
+          }
+        }
+      } finally {
+        state.togglePending -= 'autoSend' in op ? 1 : 0;
+        state.hourPending -= 'sendHour' in op ? 1 : 0;
+      }
+    };
+    // Serial: PUT berikutnya baru dikirim setelah yang ini selesai,
+    // jadi server tidak bisa menerima urutan terbalik dari klik user.
+    state.prefQueue = state.prefQueue.then(jalankan, jalankan);
+  }
+
+  function toggleAutoSend() {
+    state.toggleEpoch++;
+    const val = !state.autoSend;
+    const op = { autoSend: val };
+    if (val) {
+      // PUT menyalakan ikut mengirim jam (default 7 bila belum ada).
+      const hour = state.sendHour != null ? state.sendHour : 7;
+      if (state.sendHour == null) state.hourEpoch++;
+      op.sendHour = hour;
     }
+    enqueuePref(op, state.epoch, val ? 'Auto-send enabled' : 'Auto-send disabled');
+  }
+
+  function saveSendHour(hourEl) {
+    state.hourEpoch++;
+    const val = parseInt(hourEl.value, 10);
+    enqueuePref({ sendHour: val }, state.epoch,
+      'Send hour: ' + String(val).padStart(2, '0') + ':00');
   }
 
   async function generateReport() {
@@ -448,10 +484,13 @@ export function render() {
       const res = await Api.get('/reports/last');
       if (stale()) return;
       state.lastReport = res;
-      if (toggleEpoch === state.toggleEpoch && !togglePending) state.autoSend = res?.auto_send || false;
-      if (hourEpoch === state.hourEpoch && !hourPending) {
-        state.sendHour = res?.report_send_hour != null ? res.report_send_hour : null;
+      if (toggleEpoch === state.toggleEpoch && !togglePending) {
+        state.confirmedAutoSend = res?.auto_send || false;
       }
+      if (hourEpoch === state.hourEpoch && !hourPending) {
+        state.confirmedSendHour = res?.report_send_hour != null ? res.report_send_hour : null;
+      }
+      recomputePrefUi();
     } catch (e) {
       if (stale()) return;
       console.error('[Reports] Failed to load last report:', e);
