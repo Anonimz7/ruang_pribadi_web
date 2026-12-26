@@ -14,17 +14,23 @@ import { createModal } from '../../ui/modal.js';
 // null = belum/gagal dimuat (bukan 0 fitur).
 let accessCount = null;
 let accessTotal = null;
+let accessEpoch = 0;
 
 async function refreshAccessData() {
+  const epoch = ++accessEpoch;
+  const token = store.token;
   try {
     const cfg = await fetchMenuConfig();
+    if (epoch !== accessEpoch || token !== store.token) return false;
     if (!Array.isArray(cfg)) throw new Error('unexpected menu config');
     accessTotal = cfg.length;
     accessCount = cfg.filter(a => Auth.canAccess(a.key, a.minTier)).length;
   } catch {
+    if (epoch !== accessEpoch || token !== store.token) return false;
     accessCount = null;
     accessTotal = null;
   }
+  return true;
 }
 
 export function render() {
@@ -44,11 +50,14 @@ export function render() {
     subscribe(k, () => renderContent())
   );
 
+  let alive = true;
   container._cleanup = () => {
+    alive = false;
+    accessEpoch++;
     unsubs.forEach(u => u());
   };
 
-  refreshAccessData();
+  refreshAccessData().then((ok) => { if (ok && alive) renderContent(); });
   renderContent();
   return container;
 }
@@ -59,7 +68,9 @@ export function openProfileModal() {
     showLogin();
     return;
   }
-  refreshAccessData().then(() => {
+  const token = store.token;
+  refreshAccessData().then((ok) => {
+    if (!ok || token !== store.token) return null;
     const modal = createModal({ title: 'Profile', content: createProfileBody(), width: '480px' });
     // Tombol login dari buildLoggedOut tidak dipakai di modal (sudah login).
     return modal;
@@ -183,6 +194,7 @@ function buildPasswordCard() {
     renderBtn();
     try {
       await Auth.changePassword(op, np);
+      if (!card.isConnected) return;
       toast('Password changed successfully', { type: 'success' });
       oldInput.value = ''; newInput.value = ''; confirmInput.value = '';
       strengthText.textContent = '—';
@@ -190,10 +202,11 @@ function buildPasswordCard() {
       strengthBarFill.style.width = '0%';
       strengthBarFill.style.background = 'var(--c-text-3)';
     } catch (e) {
+      if (!card.isConnected) return;
       toast(e?.message || 'Failed to change password', { type: 'error' });
     } finally {
       changing = false;
-      renderBtn();
+      if (card.isConnected) renderBtn();
     }
   };
 
