@@ -55,6 +55,7 @@ export function render() {
     try {
       const data = await Api.get('/data-updates/monitoring');
       if (stale()) return;
+      if (!data || typeof data !== 'object') throw new Error('respons kosong (sesi mungkin berakhir)');
       state.data = data;
       // Label mengikuti periode isi yang benar-benar diterima.
       state.period = data?.xbrl?.selected_period ?? null;
@@ -64,10 +65,13 @@ export function render() {
       state.period = null;
       state.error = e.message || String(e);
       toast('Gagal memuat data pemantauan', { type: 'error' });
+    } finally {
+      // Load basi tidak boleh mematikan flag/render milik intent pemenang.
+      if (!stale()) {
+        state.loading = false;
+        renderAll();
+      }
     }
-    if (stale()) return;
-    state.loading = false;
-    renderAll();
   }
 
   // Muat ulang HANYA kartu XBRL untuk periode lain (kartu lain tetap).
@@ -93,6 +97,7 @@ export function render() {
         ? `?period=${encodeURIComponent(period)}` : '';
       const res = await Api.get('/data-updates/monitoring' + q);
       if (stale()) return;
+      if (!res || typeof res !== 'object') throw new Error('respons kosong');
       if (state.data) state.data.xbrl = res.xbrl;
       else state.data = res;
       state.period = res?.xbrl?.selected_period ?? period;
@@ -100,11 +105,13 @@ export function render() {
       if (stale()) return;
       // Isi lama tetap tampil, label kembali ke periode isi itu.
       state.period = state.data?.xbrl?.selected_period ?? null;
-      toast('Gagal memuat data laporan keuangan', { type: 'error' });
+      toast('Gagal memuat data laporan keuangan: ' + (e.message || e), { type: 'error' });
+    } finally {
+      if (!stale()) {
+        state.xbrlLoading = false;
+        renderXbrl();
+      }
     }
-    if (stale()) return;
-    state.xbrlLoading = false;
-    renderXbrl();
   }
 
   function cardHead(card, title, subtitle) {
@@ -164,9 +171,9 @@ export function render() {
     } else {
       const grid = createEl('div', { class: 'idx-upload__status-grid' }, []);
       [
-        { icon: 'grid', label: 'Diharapkan', value: String(d.expected ?? 0) },
-        { icon: 'check', label: 'Sudah ada', value: String(d.present ?? 0) },
-        { icon: 'alert-circle', label: 'Belum lengkap', value: String(d.missing_count ?? 0) },
+        { icon: 'grid', label: 'Diharapkan', value: String(d.expected ?? '—') },
+        { icon: 'check', label: 'Sudah ada', value: String(d.present ?? '—') },
+        { icon: 'alert-circle', label: 'Belum lengkap', value: String(d.missing_count ?? '—') },
       ].forEach(it => {
         const tile = createEl('div', { class: 'idx-upload__status-item' }, []);
         tile.innerHTML = `
@@ -251,12 +258,14 @@ export function render() {
     if (state.loading) {
       body.innerHTML = loadingBody();
     } else if (!d || !d.latest_snapshot) {
-      body.innerHTML = '<p style="color:var(--c-text-3);font-size:var(--text-sm);">Belum ada data.</p>';
+      body.innerHTML = state.error
+        ? `<p style="color:var(--c-danger);font-size:var(--text-sm);">Gagal memuat: ${escapeHtml(state.error)}</p>`
+        : '<p style="color:var(--c-text-3);font-size:var(--text-sm);">Belum ada data.</p>';
     } else {
       body.innerHTML = kvRows([
         ['Terakhir di-update', d.latest_snapshot],
-        [rowsLabel, String(d.snapshots ?? 0)],
-        ['Baris di snapshot terakhir', String(d.rows_latest ?? 0)],
+        [rowsLabel, String(d.snapshots ?? '—')],
+        ['Baris di snapshot terakhir', String(d.rows_latest ?? '—')],
       ]);
     }
     card.appendChild(body);
@@ -274,9 +283,9 @@ export function render() {
       body.innerHTML = '<p style="color:var(--c-text-3);font-size:var(--text-sm);">Gagal memuat status komoditas.</p>';
     } else {
       body.innerHTML = kvRows([
-        ['Komoditas — World Bank', `${d?.wb_latest_month || '—'} (${d?.wb_rows ?? 0} baris)`],
-        ['Komoditas — IMF', `${d?.imf_latest_month || '—'} (${d?.imf_rows ?? 0} baris)`],
-        ['Kurs — IMF', `${fx?.latest_month || '—'} (${fx?.rows ?? 0} baris)`],
+        ['Komoditas — World Bank', `${d?.wb_latest_month || '—'} (${d?.wb_rows ?? '—'} baris)`],
+        ['Komoditas — IMF', `${d?.imf_latest_month || '—'} (${d?.imf_rows ?? '—'} baris)`],
+        ['Kurs — IMF', `${fx?.latest_month || '—'} (${fx?.rows ?? '—'} baris)`],
       ]);
     }
     commodityCard.appendChild(body);
@@ -290,11 +299,13 @@ export function render() {
     if (state.loading) {
       body.innerHTML = loadingBody();
     } else if (!d || !d.latest_period) {
-      body.innerHTML = '<p style="color:var(--c-text-3);font-size:var(--text-sm);">Belum ada data.</p>';
+      body.innerHTML = state.error
+        ? `<p style="color:var(--c-danger);font-size:var(--text-sm);">Gagal memuat: ${escapeHtml(state.error)}</p>`
+        : '<p style="color:var(--c-text-3);font-size:var(--text-sm);">Belum ada data.</p>';
     } else {
       body.innerHTML = kvRows([
         ['TW terakhir', d.latest_period],
-        ['Jumlah TW', String(d.periods ?? 0)],
+        ['Jumlah TW', String(d.periods ?? '—')],
       ]);
     }
     bkpmCard.appendChild(body);

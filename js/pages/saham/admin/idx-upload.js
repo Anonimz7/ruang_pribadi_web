@@ -11,6 +11,7 @@ export function render() {
     uploadResult: null,
     status: null,
     statusLoading: true,
+    statusError: '',
     epoch: 0,
     statusEpoch: 0,
   };
@@ -39,6 +40,24 @@ export function render() {
       fileInput.value = '';
       return;
     }
+    if (f && f.size === 0) {
+      toast('File is empty', { type: 'error' });
+      fileInput.value = '';
+      return;
+    }
+    if (f) {
+      // Nama file wajib memuat tanggal YYYYMMDD yang valid (lihat kartu format).
+      const m = f.name.match(/(\d{4})(\d{2})(\d{2})/);
+      const validDate = m && (() => {
+        const dt = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+        return dt.getUTCFullYear() === +m[1] && dt.getUTCMonth() === +m[2] - 1 && dt.getUTCDate() === +m[3];
+      })();
+      if (!validDate) {
+        toast('File name must contain a valid YYYYMMDD date', { type: 'error' });
+        fileInput.value = '';
+        return;
+      }
+    }
     state.file = f || null;
     state.uploadResult = null;
     renderUpload();
@@ -51,17 +70,24 @@ export function render() {
     const pageEpoch = state.epoch;
     const stale = () => epoch !== state.statusEpoch || pageEpoch !== state.epoch;
     state.statusLoading = true;
+    state.statusError = '';
     renderStatus();
     try {
-      const status = await Api.get('/idx/status');
+      const res = await Api.get('/idx/status');
       if (stale()) return;
-      state.status = status;
-    } catch {
+      if (!res || typeof res !== 'object') throw new Error('empty response (session may have expired)');
+      state.status = res;
+    } catch (e) {
       if (stale()) return;
       state.status = null;
+      state.statusError = e.message || String(e);
+    } finally {
+      // Load basi tidak boleh mematikan spinner/render milik load pemenang.
+      if (!stale()) {
+        state.statusLoading = false;
+        renderStatus();
+      }
     }
-    state.statusLoading = false;
-    renderStatus();
   }
 
   function renderStatus() {
@@ -87,14 +113,14 @@ export function render() {
           <span class="idx-upload__spinner"></span> Loading status...
         </div>`;
     } else if (!state.status) {
-      body.innerHTML = '<p style="color:var(--c-text-3);font-size:var(--text-sm);">Failed to load IDX status.</p>';
+      body.innerHTML = `<p style="color:var(--c-danger);font-size:var(--text-sm);">Failed to load IDX status${state.statusError ? ': ' + escapeHtml(state.statusError) : ''}. Use refresh to retry.</p>`;
     } else {
       const s = state.status;
       const items = [
         { icon: 'grid', label: 'Last Update', value: s.last_update || 'N/A' },
-        { icon: 'trending-up', label: 'Stocks', value: String(s.stock_count ?? 0) },
-        { icon: 'list', label: 'Trading Days', value: String(s.trade_days ?? 0) },
-        { icon: 'database', label: 'DB Size', value: s.db_size_mb ? `${s.db_size_mb} MB` : '—' },
+        { icon: 'trending-up', label: 'Stocks', value: String(s.stock_count ?? '—') },
+        { icon: 'list', label: 'Trading Days', value: String(s.trade_days ?? '—') },
+        { icon: 'database', label: 'DB Size', value: s.db_size_mb == null ? '—' : `${s.db_size_mb} MB` },
       ];
       const grid = createEl('div', { class: 'idx-upload__status-grid' }, []);
       items.forEach(it => {

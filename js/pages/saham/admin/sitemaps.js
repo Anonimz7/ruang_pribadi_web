@@ -13,7 +13,8 @@ const LANGS = [
 ];
 
 function langFlag(code) {
-  return (LANGS.find(l => l.code === code) || LANGS[1]).label.split(' ')[0];
+  const hit = LANGS.find(l => l.code === code);
+  return hit ? hit.label.split(' ')[0] : '?';
 }
 
 export function render() {
@@ -21,6 +22,7 @@ export function render() {
     sitemaps: [],
     langMap: {},
     loading: true,
+    loadError: '',
     newUrl: '',
     newLang: 'en',
     epoch: 0,
@@ -60,20 +62,28 @@ export function render() {
     try {
       const data = await Api.get('/sitemaps');
       if (stale()) return;
-      const sitemaps = Array.isArray(data) ? data : [];
+      if (!Array.isArray(data)) throw new Error('unexpected response (session may have expired)');
+      const sitemaps = data;
       const langData = await Api.get('/sitemaps/languages');
       if (stale()) return;
+      if (!langData || typeof langData !== 'object') throw new Error('failed to load language mapping');
+      // Terapkan atomik setelah kedua respons valid & tidak basi.
       state.sitemaps = sitemaps;
-      state.langMap = langData || {};
+      state.langMap = langData;
+      state.loadError = '';
     } catch (e) {
       if (stale()) return;
       state.sitemaps = [];
-      toast('Failed to load sitemaps: ' + (e.message || e), { type: 'error' });
+      state.loadError = e.message || String(e);
+      toast('Failed to load sitemaps: ' + state.loadError, { type: 'error' });
+    } finally {
+      // Load basi tidak boleh mematikan loading/badge/render milik pemenang.
+      if (!stale()) {
+        state.loading = false;
+        countBadge.textContent = state.loadError ? '? sitemap' : `${state.sitemaps.length} sitemap`;
+        renderTable();
+      }
     }
-
-    state.loading = false;
-    countBadge.textContent = `${state.sitemaps.length} sitemap`;
-    renderTable();
   }
 
   
@@ -85,8 +95,13 @@ export function render() {
       const empty = createEl('div', { class: 'admin-sitemaps__empty' }, []);
       empty.innerHTML = `
         <div class="admin-sitemaps__empty-icon">${icons['link']}</div>
-        <p style="color:var(--c-text-2);font-size:var(--text-sm);margin:0;">No sitemaps yet.</p>
+        <p style="color:${state.loadError ? 'var(--c-danger)' : 'var(--c-text-2)'};font-size:var(--text-sm);margin:0;">${state.loadError ? 'Failed to load sitemaps.' : 'No sitemaps yet.'}</p>
       `;
+      if (state.loadError) {
+        const retry = createEl('button', { type: 'button', class: 'btn btn--secondary btn--sm' }, ['Retry']);
+        retry.addEventListener('click', loadSitemaps);
+        empty.appendChild(retry);
+      }
       tableWrap.appendChild(empty);
       return;
     }
@@ -173,21 +188,37 @@ export function render() {
     const modal = trackModal(createModal({ title: 'Add Sitemap', content: form, width: '420px' }));
     form.querySelector('#cancel').addEventListener('click', () => modal.close());
 
+    let submitting = false;
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (submitting) return;
       const fd = new FormData(form);
-      const url = fd.get('url').trim();
+      const url = String(fd.get('url') || '').trim();
+      const language = fd.get('lang');
       if (!url) { toast('Enter a sitemap URL', { type: 'error' }); return; }
+      let parsed;
+      try { parsed = new URL(url); } catch { toast('Sitemap URL is not a valid URL', { type: 'error' }); return; }
+      if (!['http:', 'https:'].includes(parsed.protocol) || !parsed.hostname) {
+        toast('Sitemap URL must be an http(s) URL', { type: 'error' }); return;
+      }
+      if (!LANGS.some(l => l.code === language)) { toast('Invalid language', { type: 'error' }); return; }
+      submitting = true;
+      const submitBtn = form.querySelector('button[type="submit"]');
+      if (submitBtn) submitBtn.disabled = true;
       const pageEpoch = state.epoch;
       try {
-        await Api.post('/sitemaps', { url, language: fd.get('lang') });
+        const res = await Api.post('/sitemaps', { url, language });
         if (pageEpoch !== state.epoch) return;
+        if (res?.success === false) throw new Error(res.message || 'request rejected');
         toast('Sitemap added', { type: 'success' });
         modal.close();
         loadSitemaps();
       } catch (err) {
         if (pageEpoch !== state.epoch) return;
         toast('Failed to add: ' + (err.message || err), { type: 'error' });
+      } finally {
+        submitting = false;
+        if (submitBtn && pageEpoch === state.epoch) submitBtn.disabled = false;
       }
     });
   }
@@ -214,17 +245,23 @@ export function render() {
 
     const saveBtn = createEl('button', { class: 'btn btn--primary', type: 'button' }, ['Save']);
     saveBtn.addEventListener('click', async () => {
+      if (saveBtn.disabled) return;
+      if (!domain) { toast('Sitemap domain is missing — reload the list first', { type: 'error' }); return; }
+      if (!LANGS.some(l => l.code === select.value)) { toast('Invalid language', { type: 'error' }); return; }
+      saveBtn.disabled = true;
       const pageEpoch = state.epoch;
       try {
         const newMapping = { ...state.langMap, [domain]: select.value };
-        await Api.put('/sitemaps/languages', newMapping);
+        const res = await Api.put('/sitemaps/languages', newMapping);
         if (pageEpoch !== state.epoch) return;
+        if (res?.success === false) throw new Error(res.message || 'request rejected');
         toast('Language updated', { type: 'success' });
         modal.close();
         loadSitemaps();
       } catch (e) {
         if (pageEpoch !== state.epoch) return;
         toast('Failed to save language: ' + (e.message || e), { type: 'error' });
+        saveBtn.disabled = false;
       }
     });
 
@@ -250,9 +287,15 @@ export function render() {
     // agar daftar yang bergeser tidak menghapus sitemap lain.
     const target = { index: s.index, domain: s.domain, url: s.url };
     delBtn.addEventListener('click', async () => {
-      if (state.deleteBusy) return;
+      if (state.deleteBusy || delBtn.disabled) return;
+      // Index 0 valid; yang ditolak hanya index hilang/bukan bilangan bulat
+      // (tanpa ini request pergi ke /sitemaps/undefined).
+      if (!Number.isInteger(target.index) || target.index < 0) {
+        toast('Cannot delete: sitemap index is missing — reload the list first', { type: 'error' });
+        return;
+      }
       const pageEpoch = state.epoch;
-      const stillSame = target.index != null && state.sitemaps.some((x) =>
+      const stillSame = state.sitemaps.some((x) =>
         x.index === target.index && x.domain === target.domain && x.url === target.url);
       if (!stillSame) {
         toast('Sitemap list changed, please retry', { type: 'error' });
@@ -264,8 +307,9 @@ export function render() {
       delBtn.disabled = true;
       cancelBtn.disabled = true;
       try {
-        await Api.delete(`/sitemaps/${target.index}`);
+        const res = await Api.delete(`/sitemaps/${target.index}`);
         if (pageEpoch !== state.epoch) return;
+        if (res?.success === false) throw new Error(res.message || 'request rejected');
         toast('Sitemap deleted', { type: 'success' });
         modal.close();
         // Busy ditahan sampai daftar segar tiba, agar konfirmasi kedua

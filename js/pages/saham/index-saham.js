@@ -35,12 +35,12 @@ const MODES = {
 })();
 
 function fmtLevel(v) {
-  if (v == null || isNaN(v)) return '-';
-  return v.toLocaleString('en-US', { maximumFractionDigits: 2 });
+  if (v == null || v === '' || !Number.isFinite(Number(v))) return '-';
+  return Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 });
 }
 
 function fmtPct(v) {
-  if (v == null || isNaN(v)) return '-';
+  if (v == null || v === '' || !Number.isFinite(Number(v))) return '-';
   const n = Number(v);
   return (n > 0 ? '+' : '') + n.toFixed(2) + '%';
 }
@@ -59,6 +59,7 @@ export function render() {
     compareId: '',       // comparison index id ('' = none, 'asp'/'mwi' = proxy pasar ASP/MWI)
     chart: null,
     loading: true,
+    loadError: '',
     searchDebounce: null,
     epoch: 0,        // naik saat cleanup; membatalkan semua async halaman
     listEpoch: 0,
@@ -114,17 +115,24 @@ export function render() {
     const epoch = ++state.listEpoch;
     const pageEpoch = state.epoch;
     state.loading = true;
+    renderList();
     try {
-      const indices = (await Api.get('/index-saham')) || [];
+      const res = await Api.get('/index-saham');
       if (epoch !== state.listEpoch || pageEpoch !== state.epoch) return false;
-      state.indices = indices;
+      if (!Array.isArray(res)) throw new Error('unexpected response (session may have expired)');
+      state.indices = res;
+      state.loadError = '';
     } catch (e) {
       if (epoch !== state.listEpoch || pageEpoch !== state.epoch) return false;
       state.indices = [];
-      toast('Failed to load list: ' + (e.message || e), { type: 'error' });
+      state.loadError = e.message || String(e);
+      toast('Failed to load list: ' + state.loadError, { type: 'error' });
+    } finally {
+      if (epoch === state.listEpoch && pageEpoch === state.epoch) {
+        state.loading = false;
+        renderList();
+      }
     }
-    state.loading = false;
-    renderList();
     return true;
   }
 
@@ -146,11 +154,12 @@ export function render() {
       listWrap.innerHTML = `
         <div class="empty-state" style="text-align:center;padding:var(--s-6);border:1px dashed var(--c-border);border-radius:var(--radius);">
           <div style="font-size:44px;margin-bottom:var(--s-3);opacity:0.3;display:inline-flex;">${icons['layers']}</div>
-          <p style="color:var(--c-text-2);">${isAdmin ? 'No indexes yet. Create your first index.' : 'No indexes yet.'}</p>
-          ${isAdmin ? '<button class="btn btn--primary" style="margin-top:var(--s-3);" id="empty-create">' + icons['plus'] + ' Create Index</button>' : ''}
+          <p style="color:${state.loadError ? 'var(--c-danger)' : 'var(--c-text-2)'};">${state.loadError ? 'Failed to load indexes: ' + escapeHtml(state.loadError) : isAdmin ? 'No indexes yet. Create your first index.' : 'No indexes yet.'}</p>
+          ${state.loadError ? '<button class="btn btn--secondary" style="margin-top:var(--s-3);" id="empty-retry">Retry</button>' : isAdmin ? '<button class="btn btn--primary" style="margin-top:var(--s-3);" id="empty-create">' + icons['plus'] + ' Create Index</button>' : ''}
         </div>`;
       const btn = listWrap.querySelector('#empty-create');
       if (btn) btn.addEventListener('click', () => openCreateModal());
+      listWrap.querySelector('#empty-retry')?.addEventListener('click', loadIndices);
       return;
     }
 
@@ -182,7 +191,7 @@ export function render() {
         </div>
         <div style="display:flex;gap:var(--s-2);margin-top:var(--s-3);font-size:var(--text-xs);color:var(--c-text-3);flex-wrap:wrap;">
           <span style="font-weight:600;color:${trColor};">${tr == null ? '' : `${fmtPct(tr)} since start`}</span>
-          <span>${escapeHtml(idx.member_count ?? 0)} constituents</span>
+          <span>${escapeHtml(idx.member_count ?? '—')} constituents</span>
           ${idx.last_stale ? `<span style="color:var(--c-warn);">incomplete data</span>` : ''}
           ${idx.is_active ? '' : `<span style="color:var(--c-danger);">inactive</span>`}
         </div>
@@ -210,9 +219,10 @@ export function render() {
     const pageEpoch = state.epoch;
     try {
       // days=0 (default): seluruh periode dari Tanggal Dasar index
-      const selected = await Api.get(`/index-saham/${id}`);
+      const res = await Api.get(`/index-saham/${encodeURIComponent(id)}`);
       if (epoch !== state.detailEpoch || pageEpoch !== state.epoch) return;
-      state.selected = selected;
+      if (!res || !res.index) throw new Error('unexpected response (session may have expired)');
+      state.selected = res;
     } catch (e) {
       if (epoch !== state.detailEpoch || pageEpoch !== state.epoch) return;
       state.selected = null;
@@ -441,10 +451,10 @@ export function render() {
       style: { display: 'flex', gap: 'var(--s-3)', fontSize: 'var(--text-sm)', marginBottom: 'var(--s-3)', flexWrap: 'wrap' },
     });
     breadthRow.innerHTML = `
-      <span style="color:var(--c-accent);font-weight:600;">▲ ${escapeHtml(b.advancers ?? 0)} up</span>
-      <span style="color:var(--c-danger);font-weight:600;">▼ ${escapeHtml(b.decliners ?? 0)} down</span>
-      <span style="color:var(--c-text-3);">${escapeHtml(b.unchanged ?? 0)} flat</span>
-      <span style="color:var(--c-text-3);">· ${escapeHtml(contribs.days ?? 0)} days</span>
+      <span style="color:var(--c-accent);font-weight:600;">▲ ${escapeHtml(b.advancers ?? '—')} up</span>
+      <span style="color:var(--c-danger);font-weight:600;">▼ ${escapeHtml(b.decliners ?? '—')} down</span>
+      <span style="color:var(--c-text-3);">${escapeHtml(b.unchanged ?? '—')} flat</span>
+      <span style="color:var(--c-text-3);">· ${escapeHtml(contribs.days ?? '—')} days</span>
     `;
     card.appendChild(breadthRow);
 
@@ -516,16 +526,23 @@ export function render() {
 
   // ---- Admin actions ----
 
+  let rebuilding = false;
   async function rebuildIndex(id) {
+    if (rebuilding) return;
+    if (!window.confirm('Rebuild this index now?')) return;
+    rebuilding = true;
     const pageEpoch = state.epoch;
     try {
-      await Api.post(`/index-saham/${id}/rebuild`);
+      const res = await Api.post(`/index-saham/${encodeURIComponent(id)}/rebuild`);
       if (pageEpoch !== state.epoch) return;
+      if (res?.success === false) throw new Error(res.message || 'request rejected');
       toast('Rebuild complete.', { type: 'success' });
       await Promise.all([loadIndices(), selectIndex(id)]);
     } catch (e) {
       if (pageEpoch !== state.epoch) return;
       toast('Rebuild failed: ' + (e.message || e), { type: 'error' });
+    } finally {
+      rebuilding = false;
     }
   }
 
@@ -539,10 +556,13 @@ export function render() {
     cancel.addEventListener('click', () => modal.close());
     const confirm = createEl('button', { class: 'btn btn--danger' }, ['Delete']);
     confirm.addEventListener('click', async () => {
+      if (confirm.disabled) return;
+      confirm.disabled = true;
       const pageEpoch = state.epoch;
       try {
-        await Api.delete(`/index-saham/${idx.id}`);
+        const res = await Api.delete(`/index-saham/${encodeURIComponent(idx.id)}`);
         if (pageEpoch !== state.epoch) return;
+        if (res?.success === false) throw new Error(res.message || 'request rejected');
         toast('Index deleted.', { type: 'success' });
         modal.close();
         state.selected = null;
@@ -554,6 +574,7 @@ export function render() {
       } catch (e) {
         if (pageEpoch !== state.epoch) return;
         toast('Delete failed: ' + (e.message || e), { type: 'error' });
+        confirm.disabled = false;
       }
     });
     footer.append(cancel, confirm);
@@ -647,33 +668,61 @@ export function render() {
     footer.append(cancel, save);
     content.appendChild(footer);
 
+    let savingForm = false;
     async function handleSaveForm() {
+      if (savingForm) return;
       const name = nameInput.value.trim();
       if (!name) { toast('Name is required', { type: 'error' }); return; }
+      if (!Object.hasOwn(MODES, modeSel.value)) {
+        toast('Choose a valid weighting mode (current mode may be unknown)', { type: 'error' });
+        return;
+      }
+      // Angka kosong/0/negatif tidak lagi diam-diam diganti default.
+      const baseValue = baseValInput.value.trim() === '' ? NaN : Number(baseValInput.value);
+      if (!Number.isFinite(baseValue) || baseValue <= 0) {
+        toast('Base Value must be a number greater than 0', { type: 'error' }); return;
+      }
+      const minCoverage = covInput.value.trim() === '' ? NaN : Number(covInput.value);
+      if (!Number.isFinite(minCoverage) || minCoverage < 0 || minCoverage > 100) {
+        toast('Min Coverage must be between 0 and 100', { type: 'error' }); return;
+      }
+      if (baseDateInput.value) {
+        const bd = new Date(baseDateInput.value + 'T00:00:00');
+        if (isNaN(bd)) { toast('Base Date is not a valid date', { type: 'error' }); return; }
+        if (bd > new Date()) { toast('Base Date cannot be in the future', { type: 'error' }); return; }
+      }
+      const code = codeInput.value.trim();
+      if (!isEdit && code && !/^[a-z0-9][a-z0-9-]*$/.test(code)) {
+        toast('Code must be a slug (lowercase letters, numbers, dashes)', { type: 'error' }); return;
+      }
       const body = {
         name,
         description: descInput.value.trim() || null,
         weighting_mode: modeSel.value,
-        base_value: Number(baseValInput.value) || 100,
-        min_coverage: Number(covInput.value) || 60,
+        base_value: baseValue,
+        min_coverage: minCoverage,
       };
-      if (!isEdit) body.code = codeInput.value.trim() || null;
+      if (!isEdit) body.code = code || null;
       if (baseDateInput.value) body.base_date = baseDateInput.value;
 
+      savingForm = true;
+      save.disabled = true;
       const pageEpoch = state.epoch;
       try {
-        if (isEdit) {
-          await Api.put(`/index-saham/${idx.id}`, body);
-        } else {
-          await Api.post('/index-saham', body);
-        }
+        const res = isEdit
+          ? await Api.put(`/index-saham/${encodeURIComponent(idx.id)}`, body)
+          : await Api.post('/index-saham', body);
         if (pageEpoch !== state.epoch) return;
+        if (res?.success === false) throw new Error(res.message || 'request rejected');
         toast(isEdit ? 'Index updated.' : 'Index created.', { type: 'success' });
         modal.close();
         await loadIndices();
       } catch (e) {
         if (pageEpoch !== state.epoch) return;
         toast(e.message || 'Failed to save', { type: 'error' });
+      } finally {
+        savingForm = false;
+        save.disabled = false;
       }
     }
   }
@@ -929,9 +978,10 @@ export function render() {
           const options = await Api.get('/idx/sectors', { sector });
           if (stale()) return false;
           primarySel.innerHTML = '<option value="">All</option>' + (options || []).map((o) => `<option value="${escapeHtml(o)}">${escapeHtml(o)}</option>`).join('');
-        } catch (_) {
+        } catch (e) {
           if (stale()) return false;
-          primarySel.innerHTML = '<option value="">All</option>';
+          primarySel.innerHTML = '<option value="">All (failed to load)</option>';
+          toast('Failed to load sector filters: ' + (e.message || e), { type: 'error' });
         }
       } else {
         primarySel.innerHTML = '<option value="">All</option>';
@@ -941,9 +991,10 @@ export function render() {
           const options = await Api.get('/idx/sectors', { sector, primary_sector: primary });
           if (stale()) return false;
           subSel.innerHTML = '<option value="">All</option>' + (options || []).map((o) => `<option value="${escapeHtml(o)}">${escapeHtml(o)}</option>`).join('');
-        } catch (_) {
+        } catch (e) {
           if (stale()) return false;
-          subSel.innerHTML = '<option value="">All</option>';
+          subSel.innerHTML = '<option value="">All (failed to load)</option>';
+          toast('Failed to load sector filters: ' + (e.message || e), { type: 'error' });
         }
       } else {
         subSel.innerHTML = '<option value="">All</option>';
@@ -978,13 +1029,16 @@ export function render() {
           };
           const data = await Api.get('/idx/stocks', params);
           if (stale()) return;
-          state2.results = (data && data.stocks) || [];
-          state2.total = (data && data.total) || 0;
+          if (!data || !Array.isArray(data.stocks)) throw new Error('unexpected response');
+          state2.results = data.stocks;
+          state2.total = data.total ?? data.stocks.length;
         }
+        state2.loadError = '';
       } catch (e) {
         if (stale()) return;
         state2.results = []; state2.total = 0;
-        toast('Failed to load stocks: ' + (e.message || e), { type: 'error' });
+        state2.loadError = e.message || String(e);
+        toast('Failed to load stocks: ' + state2.loadError, { type: 'error' });
       }
       if (stale()) return;
       renderTable();
@@ -994,7 +1048,7 @@ export function render() {
     function renderTable() {
       tableWrap.innerHTML = '';
       if (state2.results.length === 0) {
-        tableWrap.innerHTML = '<p style="padding:var(--s-4);color:var(--c-text-3);font-size:var(--text-sm);">No stocks found.</p>';
+        tableWrap.innerHTML = `<p style="padding:var(--s-4);color:${state2.loadError ? 'var(--c-danger)' : 'var(--c-text-3)'};font-size:var(--text-sm);">${state2.loadError ? 'Failed to load stocks: ' + escapeHtml(state2.loadError) : 'No stocks found.'}</p>`;
         return;
       }
       const table = createEl('table', { class: 'table' });
@@ -1044,7 +1098,7 @@ export function render() {
           wIn.value = state2.weights[s.ticker] != null ? state2.weights[s.ticker] : '';
           wIn.disabled = !chk.checked;
           wIn.addEventListener('input', () => {
-            state2.weights[s.ticker] = Number(wIn.value) || 0;
+            state2.weights[s.ticker] = wIn.value.trim() === '' ? NaN : Number(wIn.value);
             updateWeightHint();
           });
           tdW.appendChild(wIn);
@@ -1088,7 +1142,10 @@ export function render() {
       const tickers = [...state2.selected];
       if (tickers.length === 0) { toast('Select at least 1 stock', { type: 'warn' }); return; }
       if (isCustom) {
-        const sum = tickers.reduce((a, t) => a + (Number(state2.weights[t]) || 0), 0);
+        const bad = tickers.find((t) => !Number.isFinite(Number(state2.weights[t]))
+          || Number(state2.weights[t]) < 0 || Number(state2.weights[t]) > 100);
+        if (bad) { toast(`Weight for ${bad} must be between 0 and 100`, { type: 'error' }); return; }
+        const sum = tickers.reduce((a, t) => a + Number(state2.weights[t]), 0);
         if (Math.abs(sum - 100) > 0.01) { toast('Total weight must be 100%', { type: 'error' }); return; }
       }
       const epoch = state2.modalEpoch;
@@ -1097,7 +1154,7 @@ export function render() {
         if (isCustom) body.weight_map = state2.weights;
         const res = await Api.post('/index-saham/preview', body);
         if (epoch !== state2.modalEpoch || !isAlive()) return;
-        if (!res.valid) { toast(res.reason || 'Preview failed', { type: 'error' }); return; }
+        if (!res || !res.valid) { toast(res?.reason || 'Preview failed', { type: 'error' }); return; }
         const lines = [
           `Simulated level: ${fmtLevel(res.level_preview)} (${fmtPct(res.return_pct)})`,
           `Coverage: ${res.coverage_pct}%`,
@@ -1116,7 +1173,10 @@ export function render() {
       const tickers = [...state2.selected];
       if (tickers.length === 0) { toast('Select at least 1 stock', { type: 'warn' }); return; }
       if (isCustom) {
-        const sum = tickers.reduce((a, t) => a + (Number(state2.weights[t]) || 0), 0);
+        const bad = tickers.find((t) => !Number.isFinite(Number(state2.weights[t]))
+          || Number(state2.weights[t]) < 0 || Number(state2.weights[t]) > 100);
+        if (bad) { toast(`Weight for ${bad} must be between 0 and 100`, { type: 'error' }); return; }
+        const sum = tickers.reduce((a, t) => a + Number(state2.weights[t]), 0);
         if (Math.abs(sum - 100) > 0.01) { toast('Total weight must be 100%', { type: 'error' }); return; }
       }
       setSaving(true);
@@ -1125,7 +1185,8 @@ export function render() {
         if (isCustom) body.weight_map = state2.weights;
         const res = await Api.put(`/index-saham/${idx.id}/members`, body);
         if (!isAlive()) return;
-        toast(`Constituents saved (${res.member_count || tickers.length}). Rebuild: ${res.rebuild?.days_written ?? '?'} days.`, { type: 'success', duration: 5000 });
+        if (res?.success === false) throw new Error(res.message || 'request rejected');
+        toast(`Constituents saved (${res?.member_count ?? tickers.length}). Rebuild: ${res?.rebuild?.days_written ?? '?'} days.`, { type: 'success', duration: 5000 });
         modal.close();
         await Promise.all([loadIndices(), selectIndex(idx.id)]);
       } catch (e) {
@@ -1157,7 +1218,8 @@ export function render() {
         for (let offset = 0; offset < 1500; offset += 500) {
           const data = await Api.get('/idx/stocks', { limit: 500, offset });
           if (!isAlive()) return;
-          const batch = (data && data.stocks) || [];
+          if (!data || !Array.isArray(data.stocks)) throw new Error('unexpected response');
+          const batch = data.stocks;
           all.push(...batch);
           if (batch.length < 500) break;
         }
@@ -1165,9 +1227,12 @@ export function render() {
         state2.allStocks = all;
         // View terpilih mungkin sudah tampil kosong sebelum cache tiba.
         if (state2.view === 'selected' && epoch === state2.modalEpoch) loadStocks();
-      } catch (_) {
+      } catch (e) {
         // cache gagal dimuat; view "Terpilih saja" tetap bisa dipakai setelah
         // halaman dijelajahi karena hasil pencarian server tetap masuk state2.results
+        if (isAlive() && epoch === state2.modalEpoch) {
+          toast('Failed to load the full stock list for "Selected only": ' + (e.message || e), { type: 'warn' });
+        }
       }
     }
 
@@ -1185,7 +1250,14 @@ export function render() {
         if (stale()) return false;
         sectorSel.innerHTML = '<option value="">All</option>' + (sectors || []).map((s) => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
         return true;
-      } catch (_) { return !stale(); }
+      } catch (e) {
+        if (stale()) return false;
+        sectorSel.innerHTML = '<option value="">All (sectors failed to load)</option>';
+        toast('Failed to load sectors: ' + (e.message || e), { type: 'error' });
+        // Daftar saham tetap dimuat: kegagalan opsi sektor tidak
+        // boleh mengosongkan/menahan tabel (perilaku main).
+        return true;
+      }
     }
   }
 
