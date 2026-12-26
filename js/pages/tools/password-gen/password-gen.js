@@ -6,17 +6,35 @@ const LOWER = 'abcdefghijklmnopqrstuvwxyz';
 const NUMBERS = '0123456789';
 const SPECIAL = '!@#$%^&*()_-+=';
 
-function generatePassword(length, incUpper, incLower, incNum, incSpecial) {
-  let chars = '';
-  if (incUpper) chars += UPPER;
-  if (incLower) chars += LOWER;
-  if (incNum) chars += NUMBERS;
-  if (incSpecial) chars += SPECIAL;
-  if (!chars) return 'Select at least one character option!';
+// Indeks acak kripto tanpa bias modulo (rejection sampling).
+function randomIndex(max) {
+  const limit = Math.floor(0x100000000 / max) * max;
+  const arr = new Uint32Array(1);
+  do { crypto.getRandomValues(arr); } while (arr[0] >= limit);
+  return arr[0] % max;
+}
 
-  const arr = new Uint32Array(length);
-  crypto.getRandomValues(arr);
-  return Array.from(arr, n => chars[n % chars.length]).join('');
+// Mengembalikan null bila tidak ada kelas terpilih atau panjang kurang
+// dari jumlah kelas — pemanggil menampilkan error terpisah, bukan
+// menjadikan kalimat peringatan sebagai password.
+function generatePassword(length, incUpper, incLower, incNum, incSpecial) {
+  const classes = [];
+  if (incUpper) classes.push(UPPER);
+  if (incLower) classes.push(LOWER);
+  if (incNum) classes.push(NUMBERS);
+  if (incSpecial) classes.push(SPECIAL);
+  if (classes.length === 0 || length < classes.length) return null;
+
+  const chars = classes.join('');
+  // Jamin minimal satu karakter dari tiap kelas terpilih, sisanya acak
+  // dari gabungan, lalu acak posisi agar karakter wajib tidak tertebak.
+  const out = classes.map(cls => cls[randomIndex(cls.length)]);
+  while (out.length < length) out.push(chars[randomIndex(chars.length)]);
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = randomIndex(i + 1);
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out.join('');
 }
 
 const CHECK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
@@ -30,6 +48,7 @@ export function render() {
   let incNum = true;
   let incSpecial = true;
   let password = '';
+  let error = '';
   let copied = false;
 
   function update() {
@@ -69,6 +88,7 @@ export function render() {
       ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>'
       : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
     copyBtn.setAttribute('aria-label', 'Copy password');
+    copyBtn.disabled = !password;
     copyBtn.addEventListener('click', () => {
       if (!password) return;
       navigator.clipboard.writeText(password).then(() => {
@@ -90,6 +110,14 @@ export function render() {
     });
     outWrap.appendChild(copyBtn);
     card.appendChild(outWrap);
+
+    if (error) {
+      const errEl = document.createElement('div');
+      errEl.setAttribute('role', 'alert');
+      errEl.style.cssText = 'color:var(--c-danger,#c81e1e);font-weight:600;margin-top:var(--s-2);';
+      errEl.textContent = error;
+      card.appendChild(errEl);
+    }
 
     // Strength bar
     if (password) {
@@ -151,6 +179,7 @@ export function render() {
         else if (opt.key === 'lower') incLower = !incLower;
         else if (opt.key === 'num') incNum = !incNum;
         else if (opt.key === 'special') incSpecial = !incSpecial;
+        error = '';
         update();
       });
       optsWrap.appendChild(row);
@@ -163,7 +192,14 @@ export function render() {
     genBtn.style.width = '100%';
     genBtn.textContent = 'Generate Password';
     genBtn.addEventListener('click', () => {
-      password = generatePassword(length, incUpper, incLower, incNum, incSpecial);
+      const generated = generatePassword(length, incUpper, incLower, incNum, incSpecial);
+      if (generated === null) {
+        password = '';
+        error = 'Select at least one character option!';
+      } else {
+        password = generated;
+        error = '';
+      }
       copied = false;
       update();
     });
