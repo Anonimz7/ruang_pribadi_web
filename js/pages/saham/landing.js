@@ -49,9 +49,16 @@ export function render() {
 
     const logoutBtn = createEl('button', { class: 'btn btn--ghost btn--sm', title: 'Logout' }, []);
     logoutBtn.innerHTML = icons['log-out'];
+    let loggingOut = false;
     logoutBtn.addEventListener('click', async () => {
-      await Auth.logout();
-      window.location.reload();
+      if (loggingOut) return;
+      loggingOut = true;
+      try {
+        await Auth.logout();
+        window.location.reload();
+      } finally {
+        loggingOut = false;
+      }
     });
     topbar.appendChild(logoutBtn);
   }
@@ -100,22 +107,31 @@ export function render() {
     card.appendChild(grid);
   }
 
+  let epoch = 0;
+  const muatMenu = (warn) => {
+    const myEpoch = ++epoch;
+    fetchLandingConfig()
+      .then((menus) => { if (myEpoch === epoch) renderMenu(menus); })
+      .catch(() => {
+        if (myEpoch !== epoch) return;
+        if (warn) {
+          console.warn('[Landing] Gagal memuat landing config');
+          renderMenu([]);
+        }
+      });
+  };
   // Muat kartu dari config; bila gagal, landing tetap tampil tanpa grid.
-  fetchLandingConfig()
-    .then((menus) => renderMenu(menus))
-    .catch(() => {
-      console.warn('[Landing] Gagal memuat landing config');
-      renderMenu([]);
-    });
+  muatMenu(true);
 
   const unsubs = ['token', 'username', 'tier', 'rank'].map((k) => subscribe(k, () => {
     renderTopbar();
-    fetchLandingConfig().then(renderMenu).catch(() => {});
+    muatMenu(false);
   }));
 
   renderTopbar();
 
   page._cleanup = () => {
+    epoch++;
     themeToggle.destroy();
     unsubs.forEach((u) => u());
   };
