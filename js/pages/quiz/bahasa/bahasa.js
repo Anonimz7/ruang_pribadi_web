@@ -88,6 +88,21 @@ function parseLangSource(raw) {
 
 function isAdmin() { return Auth.isAdmin(); }
 
+// Jumlah dari server: null/absen/invalid berarti TIDAK DIKETAHUI (null),
+// bukan 0. Number(null)||0 dan Number('')||0 menyamarkan keduanya.
+function parseCount(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+// entries sah hanya array objek {a: string, b: string}; selain itu
+// kontrak respons rusak dan harus dinyatakan, bukan dianggap kosong.
+function isValidEntries(entries) {
+  return Array.isArray(entries) && entries.every(
+    e => e && typeof e === 'object' && typeof e.a === 'string' && typeof e.b === 'string');
+}
+
 // Canvas text measurement (mirrors Flutter TextPainter)
 function measureTextWidth(text, font) {
   const canvas = document.createElement('canvas');
@@ -274,6 +289,8 @@ export function render() {
     selectedDoc: null,
     detailMode: 0,      // 0=FULL, 1=HOLD, 2=PARAGRAF
     loading: true,
+    pairsError: null,
+    docsError: null,
     formEditId: null,
     formInitialLang: '',
   };
@@ -315,23 +332,31 @@ export function render() {
     pageState.loading = true;
     try {
       const data = await Api.get('/bahasa/pairs');
-      pageState.pairs = data || [];
+      if (!Array.isArray(data)) throw new Error('Format respons pasangan bahasa tidak valid');
+      pageState.pairs = data;
+      pageState.pairsError = null;
     } catch (e) {
       console.error('[Bahasa] pairs:', e);
-      pageState.pairs = [];
+      pageState.pairsError = 'Gagal memuat pasangan bahasa: ' + (e.message || e);
       toast('Gagal memuat pasangan bahasa', { type: 'error' });
     }
   }
 
   async function loadDocs() {
     pageState.loading = true;
+    // Kosongkan dulu: dokumen bahasa sebelumnya tidak boleh tampil
+    // di bawah judul bahasa baru bila muat gagal.
+    pageState.docs = [];
+    pageState.docsError = null;
     renderCurrentView();
     try {
       const data = await Api.get('/bahasa', { lang: pageState.selectedLang });
-      pageState.docs = data || [];
+      if (!Array.isArray(data)) throw new Error('Format respons dokumen tidak valid');
+      pageState.docs = data;
+      pageState.docsError = null;
     } catch (e) {
       console.error('[Bahasa] docs:', e);
-      pageState.docs = [];
+      pageState.docsError = 'Gagal memuat dokumen: ' + (e.message || e);
       toast('Gagal memuat dokumen', { type: 'error' });
     } finally {
       pageState.loading = false;
@@ -342,7 +367,8 @@ export function render() {
   async function loadDocDetail(id) {
     try {
       const doc = await Api.get(`/bahasa/${id}`);
-      if (!doc) throw new Error('Not found');
+      if (!doc || typeof doc !== 'object') throw new Error('Dokumen tidak ditemukan');
+      if (!isValidEntries(doc.entries)) throw new Error('Format isi dokumen dari server tidak valid');
       goDetail(doc);
     } catch (e) {
       toast('Gagal memuat dokumen: ' + (e.message || e), { type: 'error' });
@@ -407,27 +433,58 @@ export function render() {
       return frag;
     }
 
+    if (pageState.pairsError && pageState.pairs.length === 0) {
+      const empty = createEl('div', { class: 'empty', role: 'alert' });
+      empty.innerHTML = `
+        <div class="empty__icon">${svg.menuBook}</div>
+        <div class="empty__title">Gagal memuat pasangan bahasa</div>
+        <p class="empty__desc">${escapeHtml(pageState.pairsError)}</p>
+      `;
+      const retryBtn = createEl('button', { class: 'btn btn--primary', type: 'button' }, ['Coba Lagi']);
+      retryBtn.addEventListener('click', async () => {
+        pageState.loading = true;
+        renderCurrentView();
+        await loadPairs();
+        pageState.loading = false;
+        renderCurrentView();
+      });
+      empty.appendChild(retryBtn);
+      frag.appendChild(empty);
+      return frag;
+    }
+
     if (pageState.pairs.length === 0) {
       const empty = createEl('div', { class: 'empty' });
       empty.innerHTML = `
         <div class="empty__icon">${svg.menuBook}</div>
         <div class="empty__title">Belum ada pasangan bahasa</div>
-        ${isAdmin() ? '<p class="empty__desc">Tekan tombol + di kanan atas untuk tambah</p>' : ''}
+        ${isAdmin() ? '<p class="empty__desc">Buat dokumen pertama untuk memulai pasangan bahasa baru.</p>' : ''}
       `;
+      if (isAdmin()) {
+        const addBtn = createEl('button', { class: 'btn btn--primary', type: 'button' });
+        addBtn.innerHTML = `${icons.plus} Tambah Dokumen`;
+        addBtn.addEventListener('click', () => goForm(null, ''));
+        empty.appendChild(addBtn);
+      }
       frag.appendChild(empty);
       return frag;
     }
 
+    if (pageState.pairsError) {
+      const banner = createEl('div', { role: 'alert', style: { color: 'var(--c-danger)', fontWeight: '600', marginBottom: 'var(--s-3)' } },
+        [`${pageState.pairsError} Menampilkan data terakhir yang berhasil dimuat.`]);
+      frag.appendChild(banner);
+    }
     const grid = createEl('div', { class: 'bahasa-pairs' });
     pageState.pairs.forEach(p => {
       const lang = p.string_lang || '?';
-      const count = Number(p.jumlah) || 0;
+      const count = parseCount(p.jumlah);
       const card = createEl('div', { class: 'bahasa-pair', 'data-lang': lang });
       card.innerHTML = `
         <div class="bahasa-pair__avatar">${svg.translate}</div>
         <div class="bahasa-pair__info">
           <div class="bahasa-pair__lang">${escapeHtml(langLabel(lang))}</div>
-          <div class="bahasa-pair__count">${count} dokumen tersimpan</div>
+          <div class="bahasa-pair__count">${count === null ? 'Jumlah dokumen tidak diketahui' : `${count} dokumen tersimpan`}</div>
         </div>
         <div class="bahasa-pair__chevron">${icons['chevron-right']}</div>
       `;
@@ -472,6 +529,20 @@ export function render() {
       return frag;
     }
 
+    if (pageState.docsError && pageState.docs.length === 0) {
+      const empty = createEl('div', { class: 'empty', role: 'alert' });
+      empty.innerHTML = `
+        <div class="empty__icon">${svg.menuBook}</div>
+        <div class="empty__title">Gagal memuat dokumen</div>
+        <p class="empty__desc">${escapeHtml(pageState.docsError)}</p>
+      `;
+      const retryBtn = createEl('button', { class: 'btn btn--primary', type: 'button' }, ['Coba Lagi']);
+      retryBtn.addEventListener('click', () => loadDocs());
+      empty.appendChild(retryBtn);
+      frag.appendChild(empty);
+      return frag;
+    }
+
     if (pageState.docs.length === 0) {
       const empty = createEl('div', { class: 'empty' });
       empty.innerHTML = `
@@ -485,14 +556,14 @@ export function render() {
 
     const list = createEl('div', { class: 'bahasa-docs' });
     pageState.docs.forEach(d => {
-      const count = Number(d.jumlah_entri) || 0;
+      const count = parseCount(d.jumlah_entri);
       const tgl = d.updated_at || d.created_at || '';
       const item = createEl('div', { class: 'bahasa-doc', 'data-id': d.id });
       item.innerHTML = `
-        <div class="bahasa-doc__avatar">${count}</div>
+        <div class="bahasa-doc__avatar">${count === null ? '—' : count}</div>
         <div class="bahasa-doc__info">
           <div class="bahasa-doc__title">${escapeHtml(d.judul) || 'Tanpa Judul'}</div>
-          <div class="bahasa-doc__meta">${count} entri${tgl ? ' • ' + escapeHtml(tgl) : ''}</div>
+          <div class="bahasa-doc__meta">${count === null ? 'Jumlah entri tidak diketahui' : `${count} entri`}${tgl ? ' • ' + escapeHtml(tgl) : ''}</div>
         </div>
         ${isAdmin() ? `
           <div class="bahasa-doc__actions">
@@ -526,7 +597,8 @@ export function render() {
   // ═══════════════════════════════════════════════════════════════════════════
   function buildDetail() {
     const doc = pageState.selectedDoc;
-    const entries = (doc?.entries) || [];
+    const entriesValid = isValidEntries(doc?.entries);
+    const entries = entriesValid ? doc.entries : [];
     const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
     const frag = document.createDocumentFragment();
 
@@ -540,7 +612,7 @@ export function render() {
     const header = createEl('div', { class: 'bahasa-detail__header' });
     header.innerHTML = `
       <h1 class="bahasa-page__title">${escapeHtml(doc?.judul) || 'Detail'}</h1>
-      <div class="bahasa-detail__meta">${escapeHtml(doc?.string_lang) || ''} • ${entries.length} entri</div>
+      <div class="bahasa-detail__meta">${escapeHtml(doc?.string_lang) || ''} • ${entriesValid ? `${entries.length} entri` : 'jumlah entri tidak diketahui'}</div>
       <div class="bahasa-detail__mode-switch">
         <button class="bahasa-detail__mode-btn ${pageState.detailMode === 0 ? 'bahasa-detail__mode-btn--active' : ''}" data-mode="0" aria-label="Mode Full">
           ${svg.viewAgenda} Full
@@ -564,6 +636,12 @@ export function render() {
     if (pageState.detailMode === 1) {
       frag.appendChild(createEl('p', { class: 'bahasa-detail__hint' },
         ['Tekan & tahan kata untuk melihat terjemahan (hover)']));
+    }
+
+    if (!entriesValid) {
+      frag.appendChild(createEl('div', { class: 'empty', role: 'alert' },
+        [createEl('p', {}, ['Format isi dokumen dari server tidak valid — isi tidak ditampilkan.'])]));
+      return frag;
     }
 
     if (entries.length === 0) {
@@ -668,6 +746,9 @@ export function render() {
     frag.appendChild(header);
 
     const formCard = createEl('div', { class: 'card' });
+    const formError = createEl('div', { role: 'alert', style: { color: 'var(--c-danger)', fontWeight: '600', marginBottom: 'var(--s-3)' } });
+    formError.hidden = true;
+    formCard.appendChild(formError);
     const form = createEl('form', { style: { display: 'flex', flexDirection: 'column', gap: 'var(--s-4)' } });
 
     // ── Lang field ──
@@ -740,6 +821,9 @@ export function render() {
     });
     const saveBtn = createEl('button', { type: 'submit', class: 'btn btn--primary' });
     saveBtn.innerHTML = `${icons.check} Simpan`;
+    // Edit: simpan dikunci sampai prefill berhasil, agar form kosong
+    // akibat gagal muat tidak menimpa dokumen yang ada.
+    if (isEdit) saveBtn.disabled = true;
     actions.appendChild(cancelBtn);
     actions.appendChild(saveBtn);
     form.appendChild(actions);
@@ -796,17 +880,19 @@ export function render() {
       (async () => {
         try {
           const doc = await Api.get(`/bahasa/${pageState.formEditId}`);
-          if (!doc) return;
+          if (!doc || typeof doc !== 'object') throw new Error('Dokumen tidak ditemukan');
+          if (!isValidEntries(doc.entries)) throw new Error('Format isi dokumen dari server tidak valid');
           const jInput = form.querySelector('[name="judul"]');
           const sInput = form.querySelector('[name="lang_source"]');
           if (jInput) jInput.value = doc.judul || '';
           if (sInput) {
-            const entries = (doc.entries) || [];
-            sInput.value = entries.length > 0 ? JSON.stringify(entries, null, 2) : '';
+            sInput.value = doc.entries.length > 0 ? JSON.stringify(doc.entries, null, 2) : '';
           }
           if (langSelect) {
             if (!knownLangs.includes(doc.string_lang)) {
-              // Switch to input mode if lang not in dropdown
+              // Bahasa dokumen tidak ada di dropdown: ganti ke input
+              // teks DENGAN nilai bahasa dokumen (sebelumnya kosong).
+              langSelect.dataset.newLangValue = doc.string_lang || '';
               langSelect.value = '__baru__';
               langSelect.dispatchEvent(new Event('change'));
             } else {
@@ -814,7 +900,14 @@ export function render() {
             }
           }
           if (langInput) langInput.value = doc.string_lang || '';
+          saveBtn.disabled = false;
         } catch (e) {
+          formError.textContent = 'Gagal memuat data dokumen: ' + (e.message || e)
+            + ' — form dikunci agar tidak menimpa data. ';
+          const retryBtn = createEl('button', { class: 'btn btn--secondary btn--sm', type: 'button' }, ['Coba Lagi']);
+          retryBtn.addEventListener('click', () => goForm(pageState.formEditId, pageState.formInitialLang));
+          formError.appendChild(retryBtn);
+          formError.hidden = false;
           toast('Gagal memuat data dokumen', { type: 'error' });
         }
       })();
@@ -826,7 +919,8 @@ export function render() {
         if (langSelect.value === '__baru__') {
           const input = createEl('input', {
             class: 'field__input', name: 'string_lang', required: true,
-            placeholder: 'contoh: indonesia-jerman'
+            placeholder: 'contoh: indonesia-jerman',
+            value: langSelect.dataset.newLangValue || ''
           });
           langSelect.replaceWith(input);
           input.focus();
