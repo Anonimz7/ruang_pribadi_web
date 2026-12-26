@@ -213,6 +213,10 @@ export function render() {
     mode: 'semua',
     result: null,
     running: false,
+    epoch: 0,
+    runEpoch: 0,
+    ledgerEpoch: 0,
+    detailEpoch: 0,
   };
 
   const container = createEl('div', {});
@@ -551,19 +555,23 @@ export function render() {
       toast('Choose a valid horizon, window, and number of simulations', { type: 'error' });
       return;
     }
+    const epoch = ++state.runEpoch;
+    const pageEpoch = state.epoch;
+    const stale = () => epoch !== state.runEpoch || pageEpoch !== state.epoch;
     state.running = true;
     runBtn.textContent = 'Calculating…';
     runBtn.disabled = true;
     try {
+      let result;
       if (state.method === 'fundamental') {
-        state.result = await Api.post(`/index-saham/${state.indexId}/monte-carlo-fundamental`, {
+        result = await Api.post(`/index-saham/${state.indexId}/monte-carlo-fundamental`, {
           horizon_days: state.horizon,
           window: state.window,
           n_sims: state.nSims,
           capital,
         });
       } else {
-        state.result = await Api.post(`/index-saham/${state.indexId}/monte-carlo`, {
+        result = await Api.post(`/index-saham/${state.indexId}/monte-carlo`, {
           horizon_days: state.horizon,
           window: state.window,
           n_sims: state.nSims,
@@ -571,12 +579,15 @@ export function render() {
           mode: state.mode,
         });
       }
-      if (!state.result || state.result.success === false) {
-        throw new Error(state.result?.message || 'empty response (session may have expired)');
+      if (stale()) return;
+      if (!result || result.success === false) {
+        throw new Error(result?.message || 'empty response (session may have expired)');
       }
+      state.result = result;
       renderResult();
       loadLedger();
     } catch (e) {
+      if (stale()) return;
       state.result = null;
       renderError(e.message || String(e));
     } finally {
@@ -604,8 +615,12 @@ export function render() {
   };
 
   async function loadLedger() {
+    const epoch = ++state.ledgerEpoch;
+    const pageEpoch = state.epoch;
+    const stale = () => epoch !== state.ledgerEpoch || pageEpoch !== state.epoch;
     try {
       const r = await Api.get('/index-saham/monte-carlo-runs', { limit: 30 });
+      if (stale()) return;
       if (!r || !Array.isArray(r.runs)) throw new Error('unexpected response (session may have expired)');
       const runs = r.runs;
       ledgerListWrap.innerHTML = '';
@@ -637,6 +652,7 @@ export function render() {
       tbl.appendChild(tb);
       ledgerListWrap.appendChild(tbl);
     } catch (e) {
+      if (stale()) return;
       ledgerListWrap.innerHTML = '';
       ledgerListWrap.appendChild(createEl('div', { style: { fontSize: 'var(--text-sm)', color: 'var(--c-danger)' } },
         [`Failed to load history: ${e.message || e}`]));
@@ -644,6 +660,9 @@ export function render() {
   }
 
   async function openLedgerDetail(runId) {
+    const epoch = ++state.detailEpoch;
+    const pageEpoch = state.epoch;
+    const stale = () => epoch !== state.detailEpoch || pageEpoch !== state.epoch;
     ledgerDetailWrap.innerHTML = '';
     const loading = createEl('div', { class: 'card', style: { fontSize: 'var(--text-sm)', color: 'var(--c-text-2)' } }, ['Loading run details…']);
     ledgerDetailWrap.appendChild(loading);
@@ -652,9 +671,11 @@ export function render() {
       d = await Api.get(`/index-saham/monte-carlo-runs/${encodeURIComponent(runId)}`);
       if (!d || typeof d !== 'object') throw new Error('empty response (session may have expired)');
     } catch (e) {
+      if (stale()) return;
       loading.textContent = `Failed to load details: ${e.message || e}`;
       return;
     }
+    if (stale()) return;
     ledgerDetailWrap.innerHTML = '';
     const card = createEl('div', { class: 'card' });
     const title = d.name || `Simulation ${fmtDate((d.created_at || '').slice(0, 10))}`;
@@ -712,8 +733,9 @@ export function render() {
       try {
         const res = await Api.patch(`/index-saham/monte-carlo-runs/${encodeURIComponent(runId)}`, { pinned: !d.pinned });
         if (res?.success === false) throw new Error(res.message || 'request rejected');
+        if (stale()) return;
         loadLedger(); openLedgerDetail(runId);
-      } catch (e) { toast(e.message || String(e), { type: 'error' }); pinBtn.disabled = false; }
+      } catch (e) { if (!stale()) toast(e.message || String(e), { type: 'error' }); pinBtn.disabled = false; }
     });
     const nameBtn = createEl('button', { class: 'btn btn--secondary btn--sm' }, ['Name']);
     nameBtn.addEventListener('click', async () => {
@@ -726,8 +748,9 @@ export function render() {
       try {
         const res = await Api.patch(`/index-saham/monte-carlo-runs/${encodeURIComponent(runId)}`, { name: nm });
         if (res?.success === false) throw new Error(res.message || 'request rejected');
+        if (stale()) return;
         loadLedger(); openLedgerDetail(runId);
-      } catch (e) { toast(e.message || String(e), { type: 'error' }); nameBtn.disabled = false; }
+      } catch (e) { if (!stale()) toast(e.message || String(e), { type: 'error' }); nameBtn.disabled = false; }
     });
     const delBtn = createEl('button', { class: 'btn btn--secondary btn--sm' }, ['Delete']);
     delBtn.addEventListener('click', async () => {
@@ -737,9 +760,11 @@ export function render() {
       try {
         const res = await Api.delete(`/index-saham/monte-carlo-runs/${encodeURIComponent(runId)}`);
         if (res?.success === false) throw new Error(res.message || 'request rejected');
+        if (stale()) return;
+        state.detailEpoch++;
         ledgerDetailWrap.innerHTML = '';
         loadLedger();
-      } catch (e) { toast(e.message || String(e), { type: 'error' }); delBtn.disabled = false; }
+      } catch (e) { if (!stale()) toast(e.message || String(e), { type: 'error' }); delBtn.disabled = false; }
     });
     acts.appendChild(pinBtn); acts.appendChild(nameBtn); acts.appendChild(delBtn);
     card.appendChild(acts);
@@ -748,12 +773,15 @@ export function render() {
 
   // ── Muat daftar indeks + pramuat pilihan dari detail indeks ──
   (async () => {
+    const pageEpoch = state.epoch;
     let indexLoadError = '';
     try {
       const res = await Api.get('/index-saham');
+      if (pageEpoch !== state.epoch) return;
       if (!Array.isArray(res)) throw new Error('unexpected response (session may have expired)');
       state.indices = res;
     } catch (e) {
+      if (pageEpoch !== state.epoch) return;
       state.indices = [];
       indexLoadError = e.message || String(e);
       toast('Failed to load the index list: ' + indexLoadError, { type: 'error' });
@@ -778,6 +806,14 @@ export function render() {
     idxSel.value = state.indexId;
     loadLedger();
   })();
+
+  container._cleanup = () => {
+    state.epoch++;
+    state.runEpoch++;
+    state.ledgerEpoch++;
+    state.detailEpoch++;
+    state.running = false;
+  };
 
   return container;
 }
