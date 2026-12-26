@@ -38,6 +38,9 @@ const state = {
   loadError: '',
   breakdownError: '',
   charts: [],
+  periodsEpoch: 0,
+  breakdownEpoch: 0,
+  chartEpoch: 0,
 };
 
 let rootEl = null;
@@ -70,11 +73,14 @@ function clearCharts() {
 /* ─── Muat data ─── */
 
 async function loadPeriods() {
+  const epoch = ++state.periodsEpoch;
   state.loading = true;
+  state.loadError = '';
   renderHeader();
   renderBody();
   try {
     const res = await Api.get('/bkpm/periods');
+    if (epoch !== state.periodsEpoch || !rootEl) return;
     if (!res || !Array.isArray(res.periods)) throw new Error('respons tidak terduga (sesi mungkin berakhir)');
     state.periods = res.periods;
     state.latest = res.latest_period || null;
@@ -82,59 +88,83 @@ async function loadPeriods() {
     if (!state.periodTo) state.periodTo = state.latest;
     state.loadError = '';
   } catch (e) {
+    if (epoch !== state.periodsEpoch || !rootEl) return;
     state.loadError = e.message || String(e);
     toast('Gagal memuat data BKPM', { type: 'error' });
   } finally {
-    state.loading = false;
-    renderHeader();
-    renderPeriodSelect();
-    renderBody();
-    mountChart();
+    // Load basi tidak boleh mematikan loading load baru / render / mount chart.
+    if (epoch === state.periodsEpoch && rootEl) {
+      state.loading = false;
+      renderHeader();
+      renderPeriodSelect();
+      renderBody();
+      mountChart();
+    }
   }
 }
 
 async function loadBreakdown(reset) {
+  // Load-more yang sedang jalan tidak boleh dobel (offset melompat /
+  // baris dobel); reset (ganti tab/periode) selalu menang lewat epoch.
+  if (!reset && state.loading) return;
+  const epoch = ++state.breakdownEpoch;
   if (reset) {
     state.items = [];
     state.offset = 0;
     state.total = 0;
   }
-  if (!state.period) { state.loading = false; renderBody(); return; }
-  state.loading = true;
   state.breakdownError = '';
+  if (!state.period) { state.loading = false; renderBody(); return; }
+  // Offset diturunkan dari baris yang sudah tampil, bukan state.offset
+  // yang dimajukan tombol: cara lama menghitung offset dua kali
+  // (shown = offset + items.length) sehingga sisa/load-more salah.
+  const offset = reset ? 0 : state.items.length;
+  const tab = state.tab;
+  const period = state.period;
+  const periodTo = state.periodTo || state.period;
+  state.loading = true;
   renderBody();
   try {
     const res = await Api.get('/bkpm/breakdown', {
-      period: state.period, period_to: state.periodTo || state.period,
-      by: state.tab,
-      limit: LIST_LIMIT, offset: state.offset,
+      period, period_to: periodTo,
+      by: tab,
+      limit: LIST_LIMIT, offset,
     });
+    if (epoch !== state.breakdownEpoch || !rootEl) return;
     if (!res || !Array.isArray(res.items)) throw new Error('respons tidak terduga');
     state.total = res.total ?? res.items.length;
     state.items = reset ? res.items : state.items.concat(res.items);
+    state.offset = state.items.length;
   } catch (e) {
+    if (epoch !== state.breakdownEpoch || !rootEl) return;
     state.breakdownError = e.message || String(e);
     toast('Gagal memuat rincian BKPM', { type: 'error' });
   } finally {
-    state.loading = false;
-    renderBody();
+    if (epoch === state.breakdownEpoch && rootEl) {
+      state.loading = false;
+      renderBody();
+    }
   }
 }
 
 async function mountChart() {
   if (!rootEl || state.tab !== 'summary' || !state.periods.length) return;
-  const container = rootEl.querySelector('.bkpm-page__chart');
+  const epoch = ++state.chartEpoch;
+  const root = rootEl;
+  const container = root.querySelector('.bkpm-page__chart');
   if (!container) return;
   clearCharts();
   try {
     await loadApexCharts();
   } catch (e) {
+    if (epoch !== state.chartEpoch || rootEl !== root) return;
     console.error('[BKPM] Failed to load chart library:', e);
     container.innerHTML = `<div style="display:flex;align-items:center;justify-content:center;height:100%;color:var(--c-text-3);font-size:var(--text-sm);">
       <span style="margin-right:var(--s-2);">${icons['alert-circle']}</span> Failed to load chart library
     </div>`;
     return;
   }
+  if (epoch !== state.chartEpoch || rootEl !== root || state.tab !== 'summary') return;
   try {
     const data = state.periods
       .filter((p) => p.total != null && Number.isFinite(Number(p.total)))
@@ -180,6 +210,9 @@ function renderTabs() {
   el.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
     if (state.tab === b.dataset.tab) return;
     state.tab = b.dataset.tab;
+    state.breakdownEpoch++;
+    state.chartEpoch++;
+    state.loading = false;
     clearCharts();
     renderTabs();
     renderPeriodSelect();
@@ -327,7 +360,7 @@ function renderBreakdown(el) {
       <td><div style="font-weight:600;">${escapeHtml(r.key || '—')}</div></td>
       ${valueCells(r, !isCountry)}
     </tr>`).join('');
-  const shown = state.offset + state.items.length;
+  const shown = state.items.length;
   const more = (shown < state.total)
     ? `<button type="button" class="btn btn--sm bkpm-page__more">Load more (${fmtPrice(state.total - shown)} remaining)</button>`
     : '';
@@ -342,18 +375,27 @@ function renderBreakdown(el) {
       </table>
     </div>${note}${more}`;
   const moreBtn = el.querySelector('.bkpm-page__more');
-  if (moreBtn) moreBtn.addEventListener('click', () => {
-    state.offset += state.items.length;
-    loadBreakdown(false);
-  });
+  if (moreBtn) {
+    moreBtn.disabled = state.loading;
+    moreBtn.addEventListener('click', () => loadBreakdown(false));
+  }
 }
 
 function cleanup() {
+  state.periodsEpoch++;
+  state.breakdownEpoch++;
+  state.chartEpoch++;
+  state.loading = false;
   clearCharts();
 }
 
 /* ─── Export render ─── */
 export function render() {
+  cleanup(); // batalkan async mount sebelumnya (state modul bersama)
+  state.tab = 'summary'; state.period = null; state.periodTo = null;
+  state.periods = []; state.latest = null; state.items = [];
+  state.total = 0; state.offset = 0; state.summaryPage = 1;
+  state.loading = true; state.loadError = ''; state.breakdownError = '';
   const page = createEl('div', { class: 'bkpm-page' });
 
   const head = createEl('div', { class: 'bkpm-page__head' });
