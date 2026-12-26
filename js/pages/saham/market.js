@@ -57,7 +57,7 @@ const PERIODS = [30, 60, 90, 180, 365];
 
 /* ─── State ─── */
 const marketState = {
-  days: 30, loading: false, data: null, charts: [], loadEpoch: 0,
+  days: 30, loading: false, data: null, charts: [], loadEpoch: 0, loadError: '', partialErrors: [],
 };
 
 /* ─── API ─── */
@@ -65,15 +65,20 @@ async function loadMarket() {
   // Epoch: drop results from loads superseded by navigation or a newer load.
   const epoch = ++marketState.loadEpoch;
   marketState.loading = true;
+  marketState.loadError = '';
   renderLoading();
+  const partial = [];
+  const optional = (label, p) => p.catch((e) => { partial.push(label); return null; });
   try {
     const [res, daily, tfo, div] = await Promise.all([
       Api.get('/idx/market/summary', { days: marketState.days }),
-      Api.get('/idx/market/top-foreign-flow', { days: 1 }).catch(() => null),
-      Api.get('/idx/market/top-foreign-ownership').catch(() => null),
-      Api.get('/idx/market/divergence', { days: marketState.days }).catch(() => null),
+      optional('top foreign flow', Api.get('/idx/market/top-foreign-flow', { days: 1 })),
+      optional('top foreign ownership', Api.get('/idx/market/top-foreign-ownership')),
+      optional('divergence', Api.get('/idx/market/divergence', { days: marketState.days })),
     ]);
     if (epoch !== marketState.loadEpoch) return;
+    if (!res) throw new Error('empty response (session may have expired)');
+    marketState.partialErrors = partial;
     marketState.data = res?.data || res;
     const tf = tfo?.data || tfo;
     if (tf) marketState.data.top_foreign_own = tf;
@@ -87,9 +92,11 @@ async function loadMarket() {
     marketState.loading = false;
     renderMarket();
   } catch (e) {
+    if (epoch !== marketState.loadEpoch) return;
     marketState.loading = false;
-    toast('Failed to load market data: ' + (e.message || e), 'danger');
-    renderLoading();
+    marketState.loadError = e.message || String(e);
+    toast('Failed to load market data: ' + marketState.loadError, 'danger');
+    renderMarket();
   }
 }
 
@@ -178,11 +185,12 @@ function renderMarket() {
 
   if (!marketState.data) {
     el.innerHTML = `<div class="card" style="padding:var(--s-6);text-align:center;">
-      <div style="font-size:var(--text-sm);color:var(--c-text-3);">Market data unavailable</div>
+      <div style="font-size:var(--text-sm);color:${marketState.loadError ? 'var(--c-danger)' : 'var(--c-text-3)'};">${marketState.loadError ? 'Failed to load market data: ' + escapeHtml(marketState.loadError) : 'Market data unavailable'}</div>
+      ${marketState.loadError ? '<button type="button" class="btn btn--secondary btn--sm market-page__retry" style="margin-top:var(--s-3);">Retry</button>' : ''}
     </div>`;
+    el.querySelector('.market-page__retry')?.addEventListener('click', loadMarket);
     return;
   }
-
   const d = marketState.data;
   // Backend returns { period_days, radar: { data: [], summary: {} }, top_accumulation, top_distribution } + top_foreign_own (endpoint tersendiri)
   const radar = d.radar || {};
@@ -200,21 +208,26 @@ function renderMarket() {
   const radarSummary = radar.summary || {};
 
   el.innerHTML = '';
+  if (marketState.partialErrors.length) {
+    const warn = createEl('div', { class: 'card', style: { padding: 'var(--s-3)', marginBottom: 'var(--s-4)', color: 'var(--c-warn)', fontSize: 'var(--text-sm)' } },
+      [`Some sections failed to load (${marketState.partialErrors.join(', ')}) and are missing below — this does not mean there is no data.`]);
+    el.appendChild(warn);
+  }
 
   // ── KPI Tiles ──
   const kpiWrap = createEl('div', { style: { display: 'flex', gap: 'var(--s-2)', flexWrap: 'wrap', marginBottom: 'var(--s-5)' } });
   const latestAsp = asp.length ? asp[asp.length - 1] : null;
   const latestMwi = mwi.length ? mwi[mwi.length - 1] : null;
-  const aspChange = radarSummary.asp_change_pct || 0;
-  const mwiChange = radarSummary.mwi_change_pct || 0;
+  const aspChange = radarSummary.asp_change_pct ?? null;
+  const mwiChange = radarSummary.mwi_change_pct ?? null;
 
   kpiWrap.innerHTML = `
     ${kpiTile('ASP (Average Stock Price) · base 100', latestAsp ? fmtPrice(latestAsp.close) : '-', aspChange, '#00A86B')}
     ${kpiTile('MWI (Market-cap Weighted Index) · base 100', latestMwi ? fmtPrice(latestMwi.close) : '-', mwiChange, '#F2B705')}
-    ${kpiTile('Total Value', radarSummary.total_reg_value ? formatNilaiSingkat(radarSummary.total_reg_value) : '-', 0, '#F6903D')}
+    ${kpiTile('Total Value', radarSummary.total_reg_value == null ? '-' : formatNilaiSingkat(radarSummary.total_reg_value), 0, '#F6903D')}
     ${kpiTile('Total Volume', marketData.length ? formatNilaiSingkat(marketData.reduce((sum, p) => sum + (p.volume || 0), 0)) : '-', 0, '#6DC8EC')}
-    ${kpiTile('Net foreign flow', radarSummary.total_net_foreign ? formatNilaiSingkat(radarSummary.total_net_foreign) : '-', 0, radarSummary.total_net_foreign >= 0 ? '#00A86B' : '#D94B4B')}
-    ${kpiTile('Avg BII', marketData.length ? marketData[marketData.length - 1].bii_score.toFixed(1) : '-', 0, '#7B61FF')}
+    ${kpiTile('Net foreign flow', radarSummary.total_net_foreign == null ? '-' : formatNilaiSingkat(radarSummary.total_net_foreign), 0, radarSummary.total_net_foreign == null ? 'var(--c-text-3)' : radarSummary.total_net_foreign >= 0 ? '#00A86B' : '#D94B4B')}
+    ${kpiTile('Avg BII', marketData.length && marketData[marketData.length - 1].bii_score != null ? Number(marketData[marketData.length - 1].bii_score).toFixed(1) : '-', 0, '#7B61FF')}
   `;
   el.appendChild(kpiWrap);
 
@@ -332,20 +345,40 @@ function buildScreenerSection() {
     </div>
     <div id="scr-result" style="font-size:var(--text-sm);color:var(--c-text-3);">Set the filters, then click Apply. The screener covers all issuers that already have fundamental data — it does not load automatically. The flow window follows the day selector above.</div>`;
   const result = wrap.querySelector('#scr-result');
+  let screening = false;
   const run = async () => {
+    if (screening) return;
     const num = id => { const v = wrap.querySelector(id).value.trim(); return v === '' ? null : Number(v); };
+    const fields = [
+      ['#scr-roe', 'ROE min', -1000, 1000], ['#scr-yoy', 'Profit YoY min', -1000, 10000],
+      ['#scr-der', 'DER max', 0, 1000], ['#scr-per', 'PER max', 0, 10000],
+      ['#scr-smart', 'Smart Score min', 0, 100],
+    ];
+    const vals = {};
+    for (const [id, label, min, max] of fields) {
+      const v = num(id);
+      if (v != null && (!Number.isFinite(v) || v < min || v > max)) {
+        result.textContent = `${label} must be a number between ${min} and ${max}.`;
+        return;
+      }
+      vals[id] = v;
+    }
     const params = { days: marketState.days, limit: 50, sort: wrap.querySelector('#scr-sort').value, flow: wrap.querySelector('#scr-flow').value };
-    const roe = num('#scr-roe'); if (roe != null && !Number.isNaN(roe)) params.min_roe = roe / 100;
-    const yoy = num('#scr-yoy'); if (yoy != null && !Number.isNaN(yoy)) params.min_profit_yoy = yoy / 100;
-    const der = num('#scr-der'); if (der != null && !Number.isNaN(der)) params.max_der = der;
-    const per = num('#scr-per'); if (per != null && !Number.isNaN(per)) params.max_per = per;
-    const sm = num('#scr-smart'); if (sm != null && !Number.isNaN(sm)) params.min_smart = sm;
+    if (vals['#scr-roe'] != null) params.min_roe = vals['#scr-roe'] / 100;
+    if (vals['#scr-yoy'] != null) params.min_profit_yoy = vals['#scr-yoy'] / 100;
+    if (vals['#scr-der'] != null) params.max_der = vals['#scr-der'];
+    if (vals['#scr-per'] != null) params.max_per = vals['#scr-per'];
+    if (vals['#scr-smart'] != null) params.min_smart = vals['#scr-smart'];
     const q = wrap.querySelector('#scr-quality').value; if (q) params.quality = q;
+    screening = true;
+    const applyBtn = wrap.querySelector('#scr-apply');
+    if (applyBtn) applyBtn.disabled = true;
     result.textContent = 'Screening…';
     try {
       const res = await Api.get('/idx/market/screener', params);
       const d = res?.data || res;
-      const items = d.items || [];
+      if (!d || !Array.isArray(d.items)) throw new Error('unexpected response');
+      const items = d.items;
       result.innerHTML = '';
       const info = createEl('div', { style: { fontSize: 'var(--text-xs)', color: 'var(--c-text-3)', marginBottom: 'var(--s-3)' } });
       info.textContent = `Showing ${d.count ?? items.length} of ${d.total_matched ?? items.length} matching issuers · flow window ${d.period_days ?? marketState.days} days. The DER filter is applied as-is — financial-sector DER is structurally high, read it together with the Sector column.`;
@@ -363,7 +396,11 @@ function buildScreenerSection() {
         result.appendChild(none);
       }
     } catch (e) {
-      result.textContent = 'Failed to load screener — try again.';
+      result.textContent = 'Failed to load screener: ' + (e.message || e) + ' — try again.';
+    } finally {
+      screening = false;
+      const applyBtn = wrap.querySelector('#scr-apply');
+      if (applyBtn) applyBtn.disabled = false;
     }
   };
   on(wrap.querySelector('#scr-apply'), 'click', run);
@@ -372,12 +409,13 @@ function buildScreenerSection() {
 }
 
 function kpiTile(label, value, change, color) {
-  const chgSign = change >= 0 ? '+' : '';
-  const chgColor = change >= 0 ? 'var(--c-accent)' : 'var(--c-danger)';
+  const hasChange = change != null && Number.isFinite(Number(change));
+  const chgSign = hasChange && Number(change) >= 0 ? '+' : '';
+  const chgColor = hasChange && Number(change) >= 0 ? 'var(--c-accent)' : 'var(--c-danger)';
   return `<div style="flex:1 1 140px;min-width:140px;padding:var(--s-3);background:var(--c-surface);border:1px solid var(--c-border);border-radius:var(--radius);">
     <div style="font-size:var(--text-xs);color:var(--c-text-3);margin-bottom:var(--s-1);">${escapeHtml(label)}</div>
     <div style="font-size:var(--text-lg);font-weight:700;color:${escapeHtml(color)};">${escapeHtml(value)}</div>
-    ${change !== 0 ? `<div style="font-size:var(--text-xs);color:${chgColor};font-weight:500;">${chgSign}${Number(change).toFixed(1)}%</div>` : ''}
+    ${hasChange && Number(change) !== 0 ? `<div style="font-size:var(--text-xs);color:${chgColor};font-weight:500;">${chgSign}${Number(change).toFixed(1)}%</div>` : ''}
   </div>`;
 }
 
@@ -524,7 +562,7 @@ function cleanup() {
 
 /* ─── Export render ─── */
 export function render() {
-  marketState.days = 30; marketState.loading = false; marketState.data = null; marketState.charts = [];
+  marketState.days = 30; marketState.loading = false; marketState.data = null; marketState.charts = []; marketState.loadError = ''; marketState.partialErrors = [];
   marketRootEl = createEl('div', { class: 'market-page', style: { maxWidth: '900px', margin: '0 auto', padding: 'var(--s-4)' } });
   marketRefs = {};
 
