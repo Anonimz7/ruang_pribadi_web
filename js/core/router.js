@@ -7,13 +7,127 @@ import { showLogin } from '../pages/login-modal.js';
 
 const moduleCache = new Map();
 let currentPageModule = null;
+// Epoch navigasi: hanya navigasi terakhir yang boleh menyentuh DOM/store.
+// Tanpa ini, checkAccess/loader yang lambat dari klik lama bisa menimpa
+// halaman yang lebih baru (dan cleanup halaman baru ikut terpanggil).
+let navEpoch = 0;
+let currentFullPath = null;
+let routerStarted = false;
+// Antrean hash yang ditulis navigate() sendiri: hashchange-nya adalah echo,
+// bukan perintah user. Tanpa penanda ini, Back ke halaman aktif tidak bisa
+// dibedakan dari echo dan navigasi pending tidak pernah dibatalkan.
+const hashEchoQueue = [];
 
-const PUBLIC_ROUTES = new Set([
-  '/',
-  '/tools',
-  '/quiz',
-  '/games',
-]); // /login tidak lagi route publik (menggunakan modal pop-up)
+// Bentuk kanonik untuk perbandingan hash adalah serialisasi fragment
+// browser itu sendiri: spasi, kontrol, dan non-ASCII di-encode persen,
+// sedangkan urutan %XX yang sudah ada dipertahankan (hex dinormalisasi
+// kapital). Decode utuh tidak boleh dipakai: ia menyamakan q=a+b dengan
+// q=a%2Bb dan q=a%26b dengan q=a&b padahal semantik query-nya beda, dan
+// persen rusak seperti %zz membuat bentuk antrean beda dari echo browser
+// (render ganda + antrean racun). Dengan serialisasi ini navigate mentah
+// 'q=a b%zz' dan echo browser 'q=a%20b%zz' bertemu di bentuk yang sama.
+function canonicalHashPath(path) {
+  let out = '';
+  for (let i = 0; i < path.length;) {
+    const ch = path[i];
+    if (ch === '%' && /^[0-9A-Fa-f]{2}$/.test(path.slice(i + 1, i + 3))) {
+      out += '%' + path.slice(i + 1, i + 3).toUpperCase();
+      i += 3;
+      continue;
+    }
+    const cp = path.codePointAt(i);
+    const s = String.fromCodePoint(cp);
+    if (cp <= 0x20 || cp > 0x7e || ch === '"' || ch === '<' || ch === '>' || ch === '`') {
+      for (const b of new TextEncoder().encode(s)) {
+        out += '%' + b.toString(16).toUpperCase().padStart(2, '0');
+      }
+    } else {
+      out += ch;
+    }
+    i += s.length;
+  }
+  return out;
+}
+
+/* Bersihkan halaman aktif tepat sekali. Referensi dilepas SEBELUM
+   callback jalan agar cleanup yang memicu navigasi/cleanup ulang tidak
+   memanggilnya dua kali; satu callback yang melempar tidak boleh
+   menggagalkan callback berikutnya. Kontrak halaman: _cleanup pada
+   elemen hasil render, dan/atau ekspor modul destroy(). */
+function cleanupCurrentPage(app) {
+  const mod = currentPageModule;
+  const pageCleanup = app._cleanup;
+  currentPageModule = null;
+  currentFullPath = null;
+  app._cleanup = null;
+  for (const fn of new Set([mod?.destroy, pageCleanup])) {
+    if (typeof fn !== 'function') continue;
+    try { fn(); } catch (e) { console.error('[Router] Page cleanup error:', e); }
+  }
+}
+
+/**
+ * E3: tabel route -> akses, lengkap untuk setiap route di bawah.
+ * Bentuk entri:
+ *   { public: true }              tanpa login
+ *   { login: true }               login saja, tier apa pun
+ *   { minTier: n }                rank <= n (login tersirat bila n < 3)
+ *   { app: key, fallbackMinTier } minTier otoritatif dari menu
+ *                                 config server; fallback hanya bila
+ *                                 app tidak ada di config
+ * Route tanpa entri di tabel ini DITOLAK (default-deny): route
+ * baru tidak otomatis terbuka untuk guest hanya karena lupa
+ * didaftarkan di sini. Backend tetap otoritas akhir.
+ */
+export const ROUTE_ACCESS = {
+  '/': { public: true },
+  '/tools': { public: true },
+  '/quiz': { public: true },
+  '/games': { public: true },
+  '/profile': { login: true },
+  // Portal Saham: hub + market tier member (2), admin tier admin (0)
+  '/saham': { minTier: 2 },
+  '/saham/news': { app: 'news', fallbackMinTier: 2 },
+  '/saham/stocks': { app: 'stocks', fallbackMinTier: 2 },
+  '/saham/stock-list': { app: 'stock_list', fallbackMinTier: 2 },
+  '/saham/market': { app: 'ihsg_radar', fallbackMinTier: 2 },
+  '/saham/kepemilikan-asing': { app: 'kepemilikan_asing', fallbackMinTier: 2 },
+  '/saham/reports': { app: 'reports', fallbackMinTier: 2 },
+  '/saham/index': { minTier: 2 },
+  '/saham/monte-carlo': { app: 'monte_carlo', fallbackMinTier: 2 },
+  '/saham/simulasi-iseng': { app: 'simulasi_iseng', fallbackMinTier: 2 },
+  '/saham/pemantauan': { app: 'pemantauan', fallbackMinTier: 2 },
+  '/saham/market-data': { app: 'market_data', fallbackMinTier: 2 },
+  '/saham/bkpm': { app: 'bkpm', fallbackMinTier: 2 },
+  '/saham/scenario': { app: 'scenario', fallbackMinTier: 2 },
+  '/saham/admin/dashboard': { app: 'server_dashboard', fallbackMinTier: 0 },
+  '/saham/admin/users': { app: 'user_permissions', fallbackMinTier: 0 },
+  '/saham/admin/backup': { app: 'backup', fallbackMinTier: 0 },
+  '/saham/admin/sitemaps': { app: 'sitemaps', fallbackMinTier: 0 },
+  '/saham/admin/proxies': { app: 'proxies', fallbackMinTier: 0 },
+  '/saham/admin/reports': { minTier: 0 },
+  '/saham/admin/stock-status': { app: 'stock_status', fallbackMinTier: 0 },
+  '/saham/admin/idx-upload': { app: 'idx_upload', fallbackMinTier: 0 },
+  '/saham/admin/data-monitoring': { app: 'data_monitoring', fallbackMinTier: 0 },
+  // Tools & Quiz non-portal: tier dari menu config, fallback premium (1)
+  '/math-speed': { app: 'math_speed', fallbackMinTier: 1 },
+  '/math-speed-legacy': { app: 'math_speed_legacy', fallbackMinTier: 1 },
+  '/password': { app: 'password_generator', fallbackMinTier: 1 },
+  '/gacha': { app: 'gacha_luck', fallbackMinTier: 1 },
+  '/rolling': { app: 'rolling', fallbackMinTier: 1 },
+  '/diagram': { app: 'code_diagram', fallbackMinTier: 1 },
+  '/bahasa': { app: 'language', fallbackMinTier: 1 },
+  '/video': { app: 'video_downloader', fallbackMinTier: 1 },
+  '/video-history': { app: 'video_downloader', fallbackMinTier: 1 },
+  '/color-palate': { app: 'color_palate', fallbackMinTier: 1 },
+  '/math-dasar': { app: 'math_dasar', fallbackMinTier: 1 },
+  '/bacak': { app: 'csv_shuffler', fallbackMinTier: 1 },
+  '/tint-shade': { app: 'tint_shade', fallbackMinTier: 1 },
+  '/color-blind': { app: 'color_vision', fallbackMinTier: 1 },
+  '/jepunese': { app: 'jepunese', fallbackMinTier: 1 },
+  '/bahasa-interaktif': { app: 'bahasa_interaktif', fallbackMinTier: 1 },
+  '/type-writing': { app: 'type_writing', fallbackMinTier: 1 },
+};
 
 const routes = {
   '/': () => import('../pages/saham/landing.js'),
@@ -79,74 +193,52 @@ function normalizePath(path) {
 /**
  * Check if the current user can access the given route.
  * Returns { allowed: bool, reason: string|null }
+ * Default-deny: route dikenal tanpa entri ROUTE_ACCESS ditolak.
  */
-async function checkAccess(path) {
+export async function checkAccess(path) {
   const routeModule = routes[path];
   if (!routeModule) return { allowed: false, reason: 'Page not found.' };
 
-  // Public routes don't require authentication
-  if (PUBLIC_ROUTES.has(path)) return { allowed: true, reason: null };
-
-  // Portal Saham: seluruh isi butuh login; /saham/admin/* butuh tier admin
-  if (path.startsWith('/saham')) {
-    if (!store.token) return { allowed: false, reason: 'login_required' };
-    if (path.startsWith('/saham/admin') && !Auth.isAdmin()) {
-      return { allowed: false, reason: 'You do not have admin access.' };
-    }
-    return { allowed: true, reason: null };
+  const access = ROUTE_ACCESS[path];
+  if (!access) {
+    return { allowed: false, reason: 'Access Restricted' };
+  }
+  if (access.public) return { allowed: true, reason: null };
+  if (access.login) {
+    return store.token
+      ? { allowed: true, reason: null }
+      : { allowed: false, reason: 'login_required' };
   }
 
-  // /profile butuh login
-  if (path === '/profile') {
-    if (!store.token) return { allowed: false, reason: 'login_required' };
-    return { allowed: true, reason: null };
-  }
-
-  // Tools non-portal: digate oleh tier berdasarkan menu config
-  const keyMap = {
-    '/math-speed': 'math_speed',
-    '/math-speed-legacy': 'math_speed_legacy',
-    '/password': 'password_generator',
-    '/gacha': 'gacha_luck',
-    '/rolling': 'rolling',
-    '/diagram': 'code_diagram',
-    '/bahasa': 'language',
-    '/video': 'video_downloader',
-    '/video-history': 'video_downloader',
-    '/color-palate': 'color_palate',
-    '/math-dasar': 'math_dasar',
-    '/bacak': 'csv_shuffler',
-    '/tint-shade': 'tint_shade',
-    '/color-blind': 'color_vision',
-    '/jepunese': 'jepunese',
-    '/bahasa-interaktif': 'bahasa_interaktif',
-    '/type-writing': 'type_writing',
-  };
-
-  const appKey = keyMap[path];
-  if (appKey) {
-    // Cek tier (minTier dari menu_config, fallback 1 = tier tools)
+  let minTier = access.minTier;
+  if (access.app) {
     const menu = await fetchMenuConfig();
-    const app = menu.find((a) => a.key === appKey);
-    const minTier = app?.minTier ?? 1;
-
-    if (!Auth.canAccess(appKey, minTier)) {
-      return {
-        allowed: false,
-        reason: store.token
-          ? 'Access requires a higher tier.'
-          : 'login_required',
-      };
-    }
-    return { allowed: true, reason: null };
+    const app = menu.find((a) => a.key === access.app);
+    minTier = Number.isFinite(app?.minTier)
+      ? app.minTier
+      : access.fallbackMinTier;
   }
-
+  if (!Auth.canAccess(access.app || path, minTier)) {
+    return {
+      allowed: false,
+      reason: store.token
+        ? 'Access requires a higher tier.'
+        : 'login_required',
+    };
+  }
+  // Rank guest (3) bisa lolos minTier 3 tanpa login; tier di
+  // bawah itu selalu butuh sesi sungguhan.
+  if (minTier < 3 && !store.token) {
+    return { allowed: false, reason: 'login_required' };
+  }
   return { allowed: true, reason: null };
 }
 
 export async function navigate(path, push = true) {
   const app = $('#page-root');
   if (!app) return;
+  const epoch = ++navEpoch;
+  const isCurrent = () => epoch === navEpoch;
 
   // Dukungan query di hash: '#/saham/index?id=3' -> rute '/saham/index'
   // + store.routeQuery = 'id=3' untuk dibaca halaman. URL lengkap tetap
@@ -162,6 +254,7 @@ export async function navigate(path, push = true) {
 
   // Check access before proceeding
   const { allowed, reason } = await checkAccess(path);
+  if (!isCurrent()) return; // sudah disalip navigasi yang lebih baru
   if (!allowed) {
     if (reason === 'login_required') {
       // Show login modal directly (no page redirect)
@@ -170,6 +263,7 @@ export async function navigate(path, push = true) {
       showLogin();
       return;
     } else {
+      cleanupCurrentPage(app);
       app.innerHTML = `<div class="empty"><div class="empty__title">Access Restricted</div><div class="empty__desc">${reason}</div></div>`;
       return;
     }
@@ -181,16 +275,10 @@ export async function navigate(path, push = true) {
     existingModal.remove();
   }
 
-  // Cleanup previous page module
-  if (currentPageModule) {
-    if (typeof currentPageModule.destroy === 'function') {
-      currentPageModule.destroy();
-    }
-    if (app._cleanup) {
-      app._cleanup();
-      app._cleanup = null;
-    }
-  }
+  // Cleanup previous page module (juga bila modulnya gagal dimuat
+  // sebelumnya tetapi _cleanup sempat terpasang)
+  cleanupCurrentPage(app);
+  if (!isCurrent()) return; // cleanup memicu navigasi lain yang menang
 
   app.innerHTML = '';
   const skeleton = document.createElement('div');
@@ -202,6 +290,7 @@ export async function navigate(path, push = true) {
   try {
     const mod = moduleCache.has(path) ? moduleCache.get(path) : await loader();
     if (!moduleCache.has(path)) moduleCache.set(path, mod);
+    if (!isCurrent()) return; // loader lambat kalah dari navigasi baru
     currentPageModule = mod;
     app.innerHTML = '';
     store.routeQuery = query;
@@ -216,9 +305,17 @@ export async function navigate(path, push = true) {
       console.warn('[Router] Page render returned null or no render function');
     }
     store.currentPage = path;
-    if (push) window.location.hash = fullPath;
+    currentFullPath = canonicalHashPath(fullPath);
+    if (push && canonicalHashPath(window.location.hash.slice(1)) !== currentFullPath) {
+      // Tandai SEBELUM menulis: hashchange echo bisa terantre dan baru
+      // terkirim setelah navigasi berikutnya mulai. Antrean menyimpan
+      // bentuk kanonik yang sama dengan yang dibandingkan di handler.
+      hashEchoQueue.push(currentFullPath);
+      window.location.hash = fullPath;
+    }
     window.scrollTo(0, 0);
   } catch (err) {
+    if (!isCurrent()) return;
     console.error('[Router] Page load error:', err);
     const wrap = document.createElement('div');
     wrap.className = 'empty';
@@ -237,14 +334,43 @@ export async function navigate(path, push = true) {
 }
 
 export async function initRouter() {
+  if (routerStarted) return; // listener hashchange tidak boleh menumpuk
+  routerStarted = true;
+  hashEchoQueue.length = 0; // echo sebelum listener terpasang tidak akan tiba
   // Restore saved session on startup (mirrors Flutter's _client.loadSession())
   await loadSession();
   if (store.token) {
     await Auth.me().catch(() => {});
   }
 
-  const tanganiRute = () => {
-    const h = location.hash.slice(1) || '/';
+  const tanganiRute = (event) => {
+    // newURL menjaga urutan event yang terantre; location.hash bisa sudah
+    // berubah lagi saat handler event lama akhirnya jalan.
+    let h = location.hash.slice(1) || '/';
+    if (event?.newURL) {
+      try { h = new URL(event.newURL).hash.slice(1) || '/'; } catch { /* pakai location.hash */ }
+    }
+    const qIdx = h.indexOf('?');
+    const normalized = canonicalHashPath(normalizePath(qIdx >= 0 ? h.slice(0, qIdx) : h)
+      + (qIdx >= 0 ? h.slice(qIdx) : ''));
+    // Echo tulisan navigate() sendiri bukan navigasi baru — tanpa penjaga
+    // ini halaman dirender (dan dimuat datanya) dua kali.
+    if (hashEchoQueue[0] === normalized) {
+      hashEchoQueue.shift();
+      return;
+    }
+    if (normalized === currentFullPath) {
+      // Back/edit hash user kembali ke halaman yang masih aktif: itu
+      // perintah membatalkan navigasi pending (checkAccess/loader/modal
+      // login), bukan echo. Epoch naik agar hasil pending dibuang, dan
+      // modal login + pendingRoute ikut dibersihkan supaya login
+      // berikutnya tidak membawa user ke route yang sudah ditinggalkan.
+      navEpoch++;
+      store.pendingRoute = null;
+      store.activePortal = currentFullPath.startsWith('/saham') ? 'saham' : null;
+      document.querySelector('.login-modal')?.remove();
+      return;
+    }
     navigate(h, false);
   };
   window.addEventListener('hashchange', tanganiRute);

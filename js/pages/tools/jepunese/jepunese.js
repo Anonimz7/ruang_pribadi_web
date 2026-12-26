@@ -52,11 +52,11 @@ const CSS = `/* Menggunakan SEMUA bobot dan gaya font lokal Poppins yang Anda pu
 
 
   /* Root Variables */
-  :root { --primary: #4f46e5; --secondary: #fbbf24; --bg: #f8fafc; --text: #1e293b; --card-bg: #ffffff; --border: #e2e8f0; }
+  .jp-root { --primary: #4f46e5; --secondary: #fbbf24; --bg: #f8fafc; --text: #1e293b; --card-bg: #ffffff; --border: #e2e8f0; }
   .jp-root[data-theme="dark"] { --primary: #818cf8; --secondary: #f59e0b; --bg: #1e293b; --text: #f8fafc; --card-bg: #334155; --border: #475569; }
 
   /* Global Styles */
-  * { margin: 0; padding: 0; box-sizing: border-box; transition: background 0.3s, color 0.1s; }
+  .jp-root, .jp-root * { margin: 0; padding: 0; box-sizing: border-box; transition: background 0.3s, color 0.1s; }
   .jp-root {
    background: var(--bg);
    color: var(--text);
@@ -68,11 +68,11 @@ const CSS = `/* Menggunakan SEMUA bobot dan gaya font lokal Poppins yang Anda pu
   }
 
   /* Header */
-  header { text-align: center; margin-bottom: 30px; position: relative; }
-  h1 { color: var(--primary); font-weight: 600; margin-bottom: 10px; }
+  .jp-root header { text-align: center; margin-bottom: 30px; position: relative; }
+  .jp-root h1 { color: var(--primary); font-weight: 600; margin-bottom: 10px; }
 
   /* Controls */
-  .controls {
+  .jp-root .controls {
    max-width: 1000px;
    margin: 0 auto 20px;
    display: flex;
@@ -82,7 +82,7 @@ const CSS = `/* Menggunakan SEMUA bobot dan gaya font lokal Poppins yang Anda pu
    justify-content: center;
   }
 
-  .level-selector {
+  .jp-root .level-selector {
     display: flex;
     flex-wrap: wrap; /* Tambahkan wrap agar tombol level bisa membungkus */
     gap: 5px;
@@ -92,10 +92,10 @@ const CSS = `/* Menggunakan SEMUA bobot dan gaya font lokal Poppins yang Anda pu
     border: 1px solid var(--border);
     justify-content: center; /* Tengahkan tombol level jika membungkus */
   }
-  .level-btn { padding: 8px 15px; border: none; border-radius: 5px; cursor: pointer; font-weight: 500; background: transparent; color: var(--text); }
-  .level-btn.active { background: var(--primary); color: white; }
+  .jp-root .level-btn { padding: 8px 15px; border: none; border-radius: 5px; cursor: pointer; font-weight: 500; background: transparent; color: var(--text); }
+  .jp-root .level-btn.active { background: var(--primary); color: white; }
 
-  #searchInput {
+  .jp-root #searchInput {
     flex: 1 0 250px; /* Mengubah flex shorthand: grow=1, shrink=0, basis=250px */
     min-width: 200px; /* Tetap pertahankan min-width */
     padding: 12px;
@@ -105,7 +105,7 @@ const CSS = `/* Menggunakan SEMUA bobot dan gaya font lokal Poppins yang Anda pu
   }
 
   /* Pagination Controls */
-  .pagination-controls {
+  .jp-root .pagination-controls {
     display: flex;
     gap: 10px; /* Gap antara .perPage dan .pagination-buttons di desktop */
     align-items: center;
@@ -116,14 +116,14 @@ const CSS = `/* Menggunakan SEMUA bobot dan gaya font lokal Poppins yang Anda pu
   }
 
   /* Style untuk kontainer baru .pagination-buttons */
-  .pagination-buttons {
+  .jp-root .pagination-buttons {
       display: flex; /* Gunakan flexbox untuk children (tombol & span) */
       align-items: center; /* Tengahkan secara vertikal */
       gap: 10px; /* Jarak antara tombol dan info halaman */
   }
 
 
-  select, button {
+  .jp-root select, .jp-root button {
     padding: 10px 15px;
     background: var(--card-bg);
     color: var(--text);
@@ -133,14 +133,14 @@ const CSS = `/* Menggunakan SEMUA bobot dan gaya font lokal Poppins yang Anda pu
     font-weight: normal;
   }
 
-  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  .jp-root button:disabled { opacity: 0.5; cursor: not-allowed; }
 
   /* Status & Message */
-  .status { text-align: center; margin: 20px 0; color: var(--primary); font-weight: normal; }
-  .message { text-align: center; grid-column: 1 / -1; padding: 20px; color: var(--text); font-weight: normal; }
+  .jp-root .status { text-align: center; margin: 20px 0; color: var(--primary); font-weight: normal; }
+  .jp-root .message { text-align: center; grid-column: 1 / -1; padding: 20px; color: var(--text); font-weight: normal; }
 
   /* Theme Toggle (Menggunakan absolute, tidak lagi di dalam .controls) */
-  .theme-toggle {
+  .jp-root .theme-toggle {
     position: absolute; /* Menggunakan absolute */
     top: 20px; /* Jarak dari atas dokumen */
     right: 20px; /* Jarak dari kanan dokumen */
@@ -160,13 +160,13 @@ const CSS = `/* Menggunakan SEMUA bobot dan gaya font lokal Poppins yang Anda pu
     /* Hapus properti positioning atau margin/float dari percobaan sebelumnya */
   }
 
-.theme-toggle i {
+.jp-root .theme-toggle i {
     font-size: 1.2rem; /* Ukuran ikon standar desktop */
     color: var(--text);
 }
 
 /* Floating Display Toggle (Tetap fixed) */
-.display-toggle-fab {
+.jp-root .display-toggle-fab {
   position: fixed; /* Tetap menggunakan fixed */
   right: 20px; /* Posisi di kanan untuk desktop */
 
@@ -188,7 +188,7 @@ const CSS = `/* Menggunakan SEMUA bobot dan gaya font lokal Poppins yang Anda pu
   transition: background 0.3s, color 0.1s, opacity 0.3s ease-out; /* Tambahkan transisi opacity */
 }
 
-.display-fab-btn {
+.jp-root .display-fab-btn {
     background: transparent;
     border: none;
     padding: 0;
@@ -202,23 +202,23 @@ const CSS = `/* Menggunakan SEMUA bobot dan gaya font lokal Poppins yang Anda pu
     border-radius: 50%;
 }
 
-.display-fab-btn i {
+.jp-root .display-fab-btn i {
     font-size: 1.2rem; /* Samakan ukuran ikon dengan theme toggle desktop */
     color: var(--text);
 }
 
-.display-toggle-fab:hover {
+.jp-root .display-toggle-fab:hover {
     background-color: var(--border);
 }
 
 /* Class to hide the FABs (used by JavaScript) */
-.hide-fab {
+.jp-root .hide-fab {
     opacity: 0;
     pointer-events: none; /* Prevent clicks when hidden */
 }
 
 
-  #categoryFilter {
+  .jp-root #categoryFilter {
     min-width: 180px;
     background: var(--card-bg); color: var(--text);
     border: 2px solid var(--border); border-radius: 8px; font-size: 1rem; outline: none;
@@ -227,9 +227,9 @@ const CSS = `/* Menggunakan SEMUA bobot dan gaya font lokal Poppins yang Anda pu
     background-repeat: no-repeat; background-position: right 12px center; background-size: 12px;
     padding-right: 35px;
   }
-  #categoryFilter:disabled { opacity: 0.6; cursor: not-allowed; }
+  .jp-root #categoryFilter:disabled { opacity: 0.6; cursor: not-allowed; }
 
-  .display-toggle {
+  .jp-root .display-toggle {
     display: flex; align-items: center; gap: 10px;
     background: var(--card-bg); padding: 8px 12px;
     border-radius: 8px; border: 1px solid var(--border);
@@ -238,26 +238,26 @@ const CSS = `/* Menggunakan SEMUA bobot dan gaya font lokal Poppins yang Anda pu
 
   /* Media Query for Mobile */
   @media (max-width: 768px) {
-    .controls { flex-direction: column; align-items: stretch; gap: 10px; }
-    #searchInput { width: 100%; flex: 1 0 auto; }
-    .display-toggle, #categoryFilter { width: 100%; justify-content: center; }
+    .jp-root .controls { flex-direction: column; align-items: stretch; gap: 10px; }
+    .jp-root #searchInput { width: 100%; flex: 1 0 auto; }
+    .jp-root .display-toggle, .jp-root #categoryFilter { width: 100%; justify-content: center; }
 
     /* Modifikasi pagination-controls di mobile */
-    .pagination-controls {
+    .jp-root .pagination-controls {
       flex-direction: column; /* Stack children (#perPage dan .pagination-buttons) */
       gap: 15px; /* Jarak antara select dan grup tombol */
       align-items: center; /* Tengahkan item secara horizontal */
     }
 
     /* Atur tampilan select#perPage di mobile */
-     .pagination-controls select#perPage {
+     .jp-root .pagination-controls select#perPage {
          width: auto; /* Atau atur lebar spesifik jika perlu */
          min-width: 150px; /* Contoh min-width */
      }
 
 
     /* Style untuk kontainer grup tombol .pagination-buttons di mobile */
-    .pagination-buttons {
+    .jp-root .pagination-buttons {
         display: flex; /* Agar tombol & info halaman berdampingan */
         align-items: center; /* Tengahkan secara vertikal */
         justify-content: center; /* Tengahkan grup tombol secara horizontal */
@@ -267,32 +267,32 @@ const CSS = `/* Menggunakan SEMUA bobot dan gaya font lokal Poppins yang Anda pu
 
     /* Media query for FAB position on smaller screens */
     /* Theme Toggle (menggunakan absolute di mobile juga) */
-     .theme-toggle {
+     .jp-root .theme-toggle {
          top: 15px; /* Jarak dari atas dokumen di mobile */
          right: 15px; /* Jarak dari kanan dokumen di mobile */
          width: 35px; height: 35px; /* Ukuran di mobile */
      }
-      .theme-toggle i { font-size: 1rem; } /* Ikon lebih kecil di mobile */
+      .jp-root .theme-toggle i { font-size: 1rem; } /* Ikon lebih kecil di mobile */
 
 
-    .display-toggle-fab {
+    .jp-root .display-toggle-fab {
         /* Override desktop vertical centering for mobile */
         top: 80%; /* Pastikan tetap di tengah vertikal di mobile */
         transform: translateY(-50%); /* Pastikan penengahan vertikal di mobile */
         right: 15px; /* Posisi di kanan di mobile */
         width: 50px; height: 50px; /* Ukuran di mobile */
     }
-     .display-fab-btn i {
+     .jp-root .display-fab-btn i {
          font-size: 1rem; /* Samakan ukuran ikon dengan theme toggle mobile */
      }
   }
 
-  .display-toggle-btn { background: transparent; border: none; color: var(--text); cursor: pointer; font-weight: 500; padding: 6px 10px; border-radius: 4px; transition: all 0.2s; }
-  .display-toggle-btn.active { background: var(--primary); color: white; font-weight: 600; }
+  .jp-root .display-toggle-btn { background: transparent; border: none; color: var(--text); cursor: pointer; font-weight: 500; padding: 6px 10px; border-radius: 4px; transition: all 0.2s; }
+  .jp-root .display-toggle-btn.active { background: var(--primary); color: white; font-weight: 600; }
 
 
   /* Grid Layout */
-  .kanji-grid { /* Container Grid */
+  .jp-root .kanji-grid { /* Container Grid */
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); /* Default grid untuk card */
     gap: 15px;
@@ -301,7 +301,7 @@ const CSS = `/* Menggunakan SEMUA bobot dan gaya font lokal Poppins yang Anda pu
   }
 
   /* Card Style - Mengganti kanji-card menjadi character-card */
-  .character-card {
+  .jp-root .character-card {
     background: var(--card-bg);
     border: 1px solid var(--border);
     border-radius: 12px;
@@ -319,49 +319,49 @@ const CSS = `/* Menggunakan SEMUA bobot dan gaya font lokal Poppins yang Anda pu
     align-items: center;
   }
 
-  .character-card:hover {
+  .jp-root .character-card:hover {
     transform: translateY(-4px);
     box-shadow: 0 6px 16px rgba(0, 0, 0, 0.08);
     border-color: rgba(79, 70, 229, 0.2);
   }
 
-  .character-card::after {
+  .jp-root .character-card::after {
     content: "";
     position: absolute; inset: 0;
     background: radial-gradient(circle at 20% 80%, rgba(79, 70, 229, 0.03), transparent 60%);
     opacity: 0; transition: opacity 0.3s ease; pointer-events: none;
   }
-  .character-card:hover::after { opacity: 1; }
+  .jp-root .character-card:hover::after { opacity: 1; }
 
 
   /* Konten dalam Card */
-  .character-card .primary-char {
+  .jp-root .character-card .primary-char {
     font-size: 2.6rem; font-weight: 600; color: var(--primary); line-height: 1;
     margin-bottom: 10px; /* Default margin */
   }
-  .character-card .secondary-text {
+  .jp-root .character-card .secondary-text {
      font-size: 0.9rem; font-weight: 500; color: var(--text); /* Default style */
   }
 
   /* Styles Khusus untuk Card Kanji */
-  .character-card.type-kanji {
+  .jp-root .character-card.type-kanji {
     /* Sesuaikan padding jika perlu berbeda dari default character-card */
     padding: 24px 16px;
     display: block; /* Kanji Card defaultnya block layout, bukan flex item */
     /* Sesuaikan tinggi minimal jika perlu */
     min-height: auto;
   }
-  .character-card.type-kanji .primary-char { /* Untuk Kanji */
+  .jp-root .character-card.type-kanji .primary-char { /* Untuk Kanji */
      font-size: 2.6rem; font-weight: 600; margin-bottom: 16px; /* Kembalikan style kanji lama */
      /* Color dan line-height sudah di .primary-char */
   }
-   .character-card.type-kanji .secondary-text { /* Untuk Furigana, Romaji, Meaning di Kanji Card */
+   .jp-root .character-card.type-kanji .secondary-text { /* Untuk Furigana, Romaji, Meaning di Kanji Card */
      font-weight: normal; /* Default weight */
    }
 
 
   /* Styles Khusus untuk Card Hiragana */
-  .character-card.type-hiragana {
+  .jp-root .character-card.type-hiragana {
      height: 160px; /* Tinggi tetap untuk hiragana card */
      display: flex; /* Gunakan flexbox untuk menengahkan */
      flex-direction: column;
@@ -372,7 +372,7 @@ const CSS = `/* Menggunakan SEMUA bobot dan gaya font lokal Poppins yang Anda pu
      border-color: var(--secondary); /* Contoh: border warna kuning untuk Hiragana */
   }
 
-  .character-card.type-hiragana .primary-char { /* Untuk Karakter Hiragana */
+  .jp-root .character-card.type-hiragana .primary-char { /* Untuk Karakter Hiragana */
      font-size: 3.5rem; /* Ukuran karakter hiragana lebih besar */
      font-weight: 600; /* Bobot hiragana */
      margin-bottom: 5px; /* Jarak dengan romaji */
@@ -380,7 +380,7 @@ const CSS = `/* Menggunakan SEMUA bobot dan gaya font lokal Poppins yang Anda pu
      line-height: 1;
   }
 
-   .character-card.type-hiragana .secondary-text { /* Untuk Romaji Hiragana */
+   .jp-root .character-card.type-hiragana .secondary-text { /* Untuk Romaji Hiragana */
      font-size: 1rem; /* Ukuran romaji hiragana */
      font-weight: normal; /* Bobot romaji */
      color: #888; /* Warna romaji */
@@ -388,7 +388,7 @@ const CSS = `/* Menggunakan SEMUA bobot dan gaya font lokal Poppins yang Anda pu
    }
 
    /* Styles Khusus untuk Card Katakana (Sama seperti Hiragana tapi beda warna border) */
-  .character-card.type-katakana {
+  .jp-root .character-card.type-katakana {
      height: 160px; /* Tinggi tetap */
      display: flex;
      flex-direction: column;
@@ -399,7 +399,7 @@ const CSS = `/* Menggunakan SEMUA bobot dan gaya font lokal Poppins yang Anda pu
      border-color: #4d96ff; /* Contoh: border warna biru untuk Katakana */
   }
 
-  .character-card.type-katakana .primary-char { /* Untuk Karakter Katakana */
+  .jp-root .character-card.type-katakana .primary-char { /* Untuk Karakter Katakana */
      font-size: 3.5rem;
      font-weight: 600;
      margin-bottom: 5px;
@@ -407,7 +407,7 @@ const CSS = `/* Menggunakan SEMUA bobot dan gaya font lokal Poppins yang Anda pu
      line-height: 1;
   }
 
-   .character-card.type-katakana .secondary-text { /* Untuk Romaji Katakana */
+   .jp-root .character-card.type-katakana .secondary-text { /* Untuk Romaji Katakana */
      font-size: 1rem;
      font-weight: normal;
      color: #888;
@@ -416,26 +416,26 @@ const CSS = `/* Menggunakan SEMUA bobot dan gaya font lokal Poppins yang Anda pu
 
 
   /* Struktur detail lama dari kanji card (di-inline rendering atau display none) */
-  .kanji-card-details { /* Container untuk furigana, romaji, meaning di Kanji Card */
+  .jp-root .kanji-card-details { /* Container untuk furigana, romaji, meaning di Kanji Card */
       display: block; /* Defaultnya tampil di Full mode */
   }
-  .kanji-card-details .furigana {
+  .jp-root .kanji-card-details .furigana {
     font-size: 0.85rem; font-weight: 500; letter-spacing: 0.5px; color: var(--primary); margin-bottom: 4px;
   }
-  .kanji-card-details .romaji {
+  .jp-root .kanji-card-details .romaji {
     font-size: 0.75rem; font-style: italic; color: #888; margin-bottom: 8px;
   }
-  .kanji-card-details .meaning {
+  .jp-root .kanji-card-details .meaning {
     font-size: 0.85rem; font-weight: normal; color: var(--text); line-height: 1.5;
   }
-  .kanji-card-details .meaning .indo { color: #ff6b6b; margin-top: 2px; }
-  .kanji-card-details .meaning .inggris { color: #4d96ff; margin-top: 2px; }
+  .jp-root .kanji-card-details .meaning .indo { color: #ff6b6b; margin-top: 2px; }
+  .jp-root .kanji-card-details .meaning .inggris { color: #4d96ff; margin-top: 2px; }
 
 
   /* --- Minimal Mode Styles - Terapkan ke kanji-grid container --- */
   /* Perubahan display mode akan mempengaruhi .kanji-grid */
 
-  .kanji-grid.display-minimal .character-card.type-kanji {
+  .jp-root .kanji-grid.display-minimal .character-card.type-kanji {
      /* Kanji Minimal Mode: Sembunyikan detail, ubah layout */
      height: 160px;
      display: flex; /* Gunakan flexbox */
@@ -445,92 +445,92 @@ const CSS = `/* Menggunakan SEMUA bobot dan gaya font lokal Poppins yang Anda pu
      padding: 10px;
   }
 
-  .kanji-grid.display-minimal .character-card.type-kanji .kanji-card-details {
+  .jp-root .kanji-grid.display-minimal .character-card.type-kanji .kanji-card-details {
       display: none; /* Sembunyikan detail di minimal mode */
   }
 
    /* Di mode minimal, karakter Hiragana & Katakana tetap tampil, romaji disembunyikan */
-  .kanji-grid.display-minimal .character-card.type-hiragana .secondary-text,
-  .kanji-grid.display-minimal .character-card.type-katakana .secondary-text {
+  .jp-root .kanji-grid.display-minimal .character-card.type-hiragana .secondary-text,
+  .jp-root .kanji-grid.display-minimal .character-card.type-katakana .secondary-text {
       display: none; /* Sembunyikan romaji di mode minimal hiragana/katakana */
    }
 
 
   /* --- Full Mode Styles - Terapkan ke kanji-grid container --- */
-   .kanji-grid.display-full .character-card.type-kanji {
+   .jp-root .kanji-grid.display-full .character-card.type-kanji {
     /* Kanji Full Mode: Tampilkan detail */
     display: block; /* Kembalikan ke block */
     padding: 24px 16px; /* Kembalikan padding */
     min-height: auto;
    }
 
-   .kanji-grid.display-full .character-card.type-kanji .kanji-card-details {
+   .jp-root .kanji-grid.display-full .character-card.type-kanji .kanji-card-details {
       display: block; /* Pastikan detail terlihat di mode full kanji */
    }
 
   /* Di mode full, karakter Hiragana & Katakana tetap tampil, romaji juga tampil */
-   .kanji-grid.display-full .character-card.type-hiragana .secondary-text,
-    .kanji-grid.display-full .character-card.type-katakana .secondary-text {
+   .jp-root .kanji-grid.display-full .character-card.type-hiragana .secondary-text,
+    .jp-root .kanji-grid.display-full .character-card.type-katakana .secondary-text {
       display: block; /* Pastikan romaji terlihat di mode full hiragana/katakana */
    }
 
 
   /* Responsive Card Styles */
   @media (max-width: 768px) {
-    .kanji-grid { grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); }
-    .character-card { padding: 15px; }
-    .character-card .primary-char { font-size: 2rem; }
-    .character-card.type-hiragana .primary-char,
-    .character-card.type-katakana .primary-char { font-size: 3rem; } /* Hiragana/Katakana size di mobile */
-    .character-card .secondary-text { font-size: 0.8rem; }
-    .character-card.type-hiragana .secondary-text,
-    .character-card.type-katakana .secondary-text { font-size: 0.9rem; } /* Romaji hiragana/katakana di mobile */
+    .jp-root .kanji-grid { grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); }
+    .jp-root .character-card { padding: 15px; }
+    .jp-root .character-card .primary-char { font-size: 2rem; }
+    .jp-root .character-card.type-hiragana .primary-char,
+    .jp-root .character-card.type-katakana .primary-char { font-size: 3rem; } /* Hiragana/Katakana size di mobile */
+    .jp-root .character-card .secondary-text { font-size: 0.8rem; }
+    .jp-root .character-card.type-hiragana .secondary-text,
+    .jp-root .character-card.type-katakana .secondary-text { font-size: 0.9rem; } /* Romaji hiragana/katakana di mobile */
   }
 
 
   /* --- Styles untuk Modal Flashcard (Hanya untuk Kanji) --- */
-  .kanji-modal {
+  .jp-root .kanji-modal {
     display: none; /* Sembunyikan secara default */
     position: fixed; z-index: 1000; left: 0; top: 0; width: 100%; height: 100%; overflow: auto;
     background-color: rgba(0, 0, 0, 0.6); backdrop-filter: blur(5px); -webkit-backdrop-filter: blur(5px);
-    justify-content: center; align-items: center; animation: fadeIn 0.3s ease-out;
+    justify-content: center; align-items: center; animation: jp-fade-in 0.3s ease-out;
   }
-  .kanji-modal.visible { display: flex; }
-  .modal-content {
+  .jp-root .kanji-modal.visible { display: flex; }
+  .jp-root .modal-content {
     background: var(--card-bg); color: var(--text); margin: auto; padding: 30px; border-radius: 15px;
     border: 2px solid var(--border); max-width: 500px; width: 90%; box-shadow: 0 10px 25px rgba(0, 0, 0, 0.2);
-    position: relative; animation: scaleUp 0.3s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+    position: relative; animation: jp-scale-up 0.3s cubic-bezier(0.25, 0.46, 0.45, 0.94);
     display: flex; flex-direction: column; gap: 15px;
   }
-  .close-button { color: #aaa; position: absolute; top: 15px; right: 25px; font-size: 28px; font-weight: bold; cursor: pointer; transition: color 0.3s ease; }
-  .close-button:hover, .close-button:focus { color: var(--primary); text-decoration: none; }
+  .jp-root .close-button { color: #aaa; position: absolute; top: 15px; right: 25px; font-size: 28px; font-weight: bold; cursor: pointer; transition: color 0.3s ease; }
+  .jp-root .close-button:hover, .jp-root .close-button:focus { color: var(--primary); text-decoration: none; }
 
   /* Konten Modal (Hanya untuk Detail Kanji) */
-  .modal-kanji { font-size: 4rem; font-weight: bold; text-align: center; color: var(--primary); margin-bottom: 5px; }
-  .modal-furigana { font-size: 1.2rem; text-align: center; color: var(--primary); margin-bottom: 10px; }
-  .modal-romaji { font-size: 1rem; text-align: center; font-style: italic; color: #888; margin-bottom: 15px; }
-  .modal-meaning { border-top: 1px solid var(--border); padding-top: 15px; text-align: center; }
-  .modal-meaning div { margin-bottom: 5px; font-size: 1.1rem; }
-  .modal-meaning .modal-indo { color: #ff6b6b; }
-  .modal-meaning .modal-inggris { color: #4d96ff; }
-  .modal-readings { border-top: 1px solid var(--border); padding-top: 15px; display: flex; justify-content: space-around; gap: 10px; }
-  .modal-onyomi, .modal-kunyomi { flex: 1; }
-  .modal-readings strong { display: block; margin-bottom: 5px; color: var(--primary); }
-  .modal-readings ul { list-style: none; padding: 0; margin: 0; font-size: 0.95rem; }
-  .modal-readings li { margin-bottom: 3px; }
-  .modal-info { border-top: 1px solid var(--border); padding-top: 15px; display: flex; justify-content: space-between; font-size: 0.9rem; color: #666; }
-  .modal-kategori::before { content: "Kategori: "; font-weight: 600; }
-  .modal-jlpt::before { content: "Level: "; font-weight: 600; } /* Mengubah label JLPT */
+  .jp-root .modal-kanji { font-size: 4rem; font-weight: bold; text-align: center; color: var(--primary); margin-bottom: 5px; }
+  .jp-root .modal-furigana { font-size: 1.2rem; text-align: center; color: var(--primary); margin-bottom: 10px; }
+  .jp-root .modal-romaji { font-size: 1rem; text-align: center; font-style: italic; color: #888; margin-bottom: 15px; }
+  .jp-root .modal-meaning { border-top: 1px solid var(--border); padding-top: 15px; text-align: center; }
+  .jp-root .modal-meaning div { margin-bottom: 5px; font-size: 1.1rem; }
+  .jp-root .modal-meaning .modal-indo { color: #ff6b6b; }
+  .jp-root .modal-meaning .modal-inggris { color: #4d96ff; }
+  .jp-root .modal-readings { border-top: 1px solid var(--border); padding-top: 15px; display: flex; justify-content: space-around; gap: 10px; }
+  .jp-root .modal-onyomi, .jp-root .modal-kunyomi { flex: 1; }
+  .jp-root .modal-readings strong { display: block; margin-bottom: 5px; color: var(--primary); }
+  .jp-root .modal-readings ul { list-style: none; padding: 0; margin: 0; font-size: 0.95rem; }
+  .jp-root .modal-readings li { margin-bottom: 3px; }
+  .jp-root .modal-info { border-top: 1px solid var(--border); padding-top: 15px; display: flex; justify-content: space-between; font-size: 0.9rem; color: #666; }
+  .jp-root .modal-kategori::before { content: "Kategori: "; font-weight: 600; }
+  .jp-root .modal-jlpt::before { content: "Level: "; font-weight: 600; } /* Mengubah label JLPT */
 
 /* Kontainer untuk tombol aksi di modal */
-.modal-actions {
+.jp-root .modal-actions {
   border-top: 1px solid var(--border); /* Garis pemisah di atas tombol */
   padding-top: 15px; /* Jarak dari konten di atasnya */
   text-align: center; /* Tengahkan tombol */
 }
 
 /* Tombol aksi di modal (styled like a button) */
-.modal-button {
+.jp-root .modal-button {
   display: inline-block; /* Agar padding dan margin bekerja */
   padding: 10px 20px;
   background: var(--primary); /* Warna primary */
@@ -544,36 +544,36 @@ const CSS = `/* Menggunakan SEMUA bobot dan gaya font lokal Poppins yang Anda pu
   transition: background 0.3s ease;
 }
 
-.modal-button:hover {
+.jp-root .modal-button:hover {
   background: #6366f1; /* Efek hover: warna sedikit lebih terang */
 }
 
-.modal-button i {
+.jp-root .modal-button i {
   margin-right: 8px; /* Jarak antara ikon dan teks */
 }
 
 /* Opsional: Sesuaikan di layar kecil */
 @media (max-width: 600px) {
-.modal-button { padding: 8px 15px; font-size: 0.9rem; } /* Sesuaikan ukuran tombol di mobile */
-.modal-button i { margin-right: 4px; }
+.jp-root .modal-button { padding: 8px 15px; font-size: 0.9rem; } /* Sesuaikan ukuran tombol di mobile */
+.jp-root .modal-button i { margin-right: 4px; }
 }
 
   /* Animations */
-  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
-  @keyframes scaleUp { from { transform: scale(0.9); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+  @keyframes jp-fade-in { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes jp-scale-up { from { transform: scale(0.9); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 
   /* Media Query untuk Modal Responsif */
   @media (max-width: 600px) {
-    .modal-content { padding: 20px; width: 95%; }
-    .modal-kanji { font-size: 3rem; }
-    .modal-furigana { font-size: 1rem; }
-    .modal-romaji { font-size: 0.9rem; }
-    .modal-meaning div { font-size: 1rem; }
-    .modal-readings { flex-direction: column; gap: 15px; }
+    .jp-root .modal-content { padding: 20px; width: 95%; }
+    .jp-root .modal-kanji { font-size: 3rem; }
+    .jp-root .modal-furigana { font-size: 1rem; }
+    .jp-root .modal-romaji { font-size: 0.9rem; }
+    .jp-root .modal-meaning div { font-size: 1rem; }
+    .jp-root .modal-readings { flex-direction: column; gap: 15px; }
   }
 
  /* Styles untuk Footer */
- footer {
+ .jp-root footer {
   margin-top: 40px; /* Beri sedikit jarak dari konten di atasnya */
   padding: 20px;
   text-align: center;
@@ -583,14 +583,14 @@ const CSS = `/* Menggunakan SEMUA bobot dan gaya font lokal Poppins yang Anda pu
   font-size: 0.9rem;
  }
 
- footer p {
+ .jp-root footer p {
   margin: 0; /* Hapus margin default dari paragraf di dalam footer */
  }
 
 /* --- New styles for select mode UI --- */
 
 /* Style for the select controls container */
-#selectControls {
+.jp-root #selectControls {
     /* Basic styling, adjust as needed */
     margin: 20px auto 15px; /* Space above and below */
     max-width: 1000px; /* Match grid container width */
@@ -605,19 +605,19 @@ const CSS = `/* Menggunakan SEMUA bobot dan gaya font lokal Poppins yang Anda pu
 }
 
 /* Style for the count span */
-#selectControls #selectedCountInfo {
+.jp-root #selectControls #selectedCountInfo {
     font-weight: normal;
     color: var(--text);
 }
 
-#selectControls #selectedCount {
+.jp-root #selectControls #selectedCount {
     font-weight: bold;
     color: var(--primary); /* Highlight the count */
 }
 
 
 /* Style for buttons within select controls */
-#selectControls button {
+.jp-root #selectControls button {
     padding: 8px 12px; /* Adjust padding */
     background: var(--card-bg); /* Button background */
     color: var(--text); /* Button text color */
@@ -628,38 +628,38 @@ const CSS = `/* Menggunakan SEMUA bobot dan gaya font lokal Poppins yang Anda pu
     transition: background-color 0.2s ease, border-color 0.2s ease;
 }
 
-#selectControls button:hover {
+.jp-root #selectControls button:hover {
     background-color: var(--border); /* Hover effect */
 }
 
-#selectControls button#cancelSelectBtn {
+.jp-root #selectControls button#cancelSelectBtn {
     color: #ff6b6b; /* Color for cancel button */
     border-color: #ff6b6b;
 }
-#selectControls button#cancelSelectBtn:hover {
+.jp-root #selectControls button#cancelSelectBtn:hover {
     background-color: rgba(255, 107, 107, 0.1);
 }
 
-#selectControls button#shuffleBtn {
+.jp-root #selectControls button#shuffleBtn {
     color: #f59e0b; /* Color for shuffle button (secondary color) */
     border-color: #f59e0b;
 }
-#selectControls button#shuffleBtn:hover {
+.jp-root #selectControls button#shuffleBtn:hover {
      background-color: rgba(245, 158, 11, 0.1);
 }
 
 /* New style for the Focus button */
-#selectControls button#focusBtn {
+.jp-root #selectControls button#focusBtn {
     color: #4d96ff; /* Example color for focus button (blue) */
     border-color: #4d96ff;
 }
-#selectControls button#focusBtn:hover {
+.jp-root #selectControls button#focusBtn:hover {
      background-color: rgba(77, 150, 255, 0.1);
 }
 
 
 /* Style for the select indicator on the card */
-.character-card .select-indicator {
+.jp-root .character-card .select-indicator {
     position: absolute;
     top: 8px;
     right: 8px;
@@ -671,23 +671,23 @@ const CSS = `/* Menggunakan SEMUA bobot dan gaya font lokal Poppins yang Anda pu
 }
 
 /* Style for the select indicator when the card is selected */
-.character-card.selected .select-indicator {
+.jp-root .character-card.selected .select-indicator {
     color: var(--primary); /* Primary color when selected */
 }
 
 /* Optional: Add a border or background change for selected cards */
-.character-card.selected {
+.jp-root .character-card.selected {
     border-color: var(--primary); /* Highlight border when selected */
     /* background-color: rgba(79, 70, 229, 0.05); /* Optional: subtle background change */
 }
 
 /* Hide the original status text when select controls are shown */
-.status[style*="display: none"] {
+.jp-root .status[style*="display: none"] {
     display: none;
 }
 
 /* Style to hide non-selected cards in focus mode */
-.kanji-grid.focus-mode .character-card:not(.selected) {
+.jp-root .kanji-grid.focus-mode .character-card:not(.selected) {
     display: none !important; /* Hide non-selected cards when focus-mode class is active */
 }`;
 
@@ -785,6 +785,9 @@ const BODY = `
 `;
 
 function initJepunese(page) {
+// disposed: sesudah _cleanup, kelanjutan async (fetch data, debounce)
+// tidak lagi menulis ke DOM yang sudah dilepas (T-10).
+let disposed = false;
 let currentLevel = 'n5';
 let loadedData = [];
 let filteredData = [];
@@ -882,13 +885,9 @@ function bootstrap() {
 
     // --- Auto-hide FABs on Mobile Logic ---
 
-    // Add scroll listener to window
-    window.addEventListener('scroll', () => {
-        // Show FABs immediately when scrolling starts
-        showFabs();
-        // Reset the timer to hide them after scrolling stops
-        resetHideFabTimer();
-    });
+    // Add scroll listener to window (handler bernama agar bisa dilepas
+    // di _cleanup; listener anonim lama menumpuk tiap kunjungan, T-10)
+    window.addEventListener('scroll', handleWindowScroll);
 
     // Initial state on page load: show FABs and set the timer if on mobile
     if (isMobileView()) {
@@ -902,17 +901,7 @@ function bootstrap() {
     }
 
     // Optional: Handle window resize event
-    window.addEventListener('resize', () => {
-        if (isMobileView()) {
-            // If resized to mobile view, show FABs and start the hide timer
-            showFabs();
-            resetHideFabTimer();
-        } else {
-            // If resized to non-mobile view, ensure FABs are visible and clear the timer
-            showFabs();
-            clearTimeout(hideFabTimer);
-        }
-    });
+    window.addEventListener('resize', handleWindowResize);
 
     // --- End Auto-hide FABs Logic ---
 
@@ -961,6 +950,7 @@ async function loadLevelData(level) {
             currentDataType = 'unknown';
         }
 
+        if (disposed) return; // unmount saat fetch berjalan (T-10)
         filteredData = [...loadedData]; // Initially filteredData is the same as loadedData
         currentPage = 1;
 
@@ -983,6 +973,7 @@ async function loadLevelData(level) {
         });
 
     } catch (error) {
+        if (disposed) return; // unmount saat fetch berjalan (T-10)
         if (kanjiContainer) {
             kanjiContainer.innerHTML = `
                 <div class="message error" style="color: red;">
@@ -1809,7 +1800,7 @@ function debounce(func, timeout = 300) {
     let timer;
     return (...args) => {
         clearTimeout(timer);
-        timer = setTimeout(() => { func.apply(this, args); }, timeout);
+        timer = setTimeout(() => { if (!disposed) func.apply(this, args); }, timeout);
     };
 }
 
@@ -2285,6 +2276,42 @@ function handleCardClick(event) {
     console.log("Click event fired. Handled by mouseup/touchend.");
     // event.preventDefault();
 }
+function handleWindowScroll() {
+    // Show FABs immediately when scrolling starts
+    showFabs();
+    // Reset the timer to hide them after scrolling stops
+    resetHideFabTimer();
+}
+
+function handleWindowResize() {
+    if (isMobileView()) {
+        // If resized to mobile view, show FABs and start the hide timer
+        showFabs();
+        resetHideFabTimer();
+    } else {
+        // If resized to non-mobile view, ensure FABs are visible and clear the timer
+        showFabs();
+        clearTimeout(hideFabTimer);
+    }
+}
+
+// Router memanggil page._cleanup saat pindah halaman: lepas semua listener
+// document/window dan batalkan timer halaman ini (T-10). Listener pada
+// elemen di dalam page ikut terbuang bersama DOM-nya.
+page._cleanup = () => {
+    disposed = true;
+    document.removeEventListener('mousemove', handleGlobalMouseMove, true);
+    document.removeEventListener('mouseup', handleGlobalMouseEnd);
+    document.removeEventListener('touchmove', handleGlobalTouchMove, true);
+    document.removeEventListener('touchend', handleTouchEnd);
+    document.removeEventListener('touchcancel', handleGlobalTouchEnd);
+    window.removeEventListener('scroll', handleWindowScroll);
+    window.removeEventListener('resize', handleWindowResize);
+    clearTimeout(pressTimer);
+    pressTimer = null;
+    clearTimeout(hideFabTimer);
+};
+
   bootstrap();
 }
 

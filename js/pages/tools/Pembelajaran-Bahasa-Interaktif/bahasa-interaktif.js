@@ -5,13 +5,13 @@ import { createEl } from '../../../utils/dom.js';
 
 const CSS = `
         /* Global Reset and Box Sizing */
-        *, *::before, *::after {
+        .bi-root, .bi-root *, .bi-root::before, .bi-root *::before, .bi-root::after, .bi-root *::after {
             box-sizing: border-box;
             margin: 0;
             padding: 0;
         }
 
-        :root {
+        .bi-root {
             --primary-blue: #007bff;
             --primary-dark-blue: #0056b3;
             --secondary-yellow: #ffc107;
@@ -59,7 +59,7 @@ const CSS = `
             min-height: 100vh;
         }
 
-        .main-wrapper {
+        .bi-root .main-wrapper {
             display: grid; /* Tetap grid, tapi kita atur kolomnya */
             gap: 1.5rem; /* ~24px gap between sections */
             width: 90%;
@@ -70,15 +70,15 @@ const CSS = `
 
         /* Desktop layout (always single column as requested) */
         @media (min-width: 992px) {
-            .main-wrapper {
+            .bi-root .main-wrapper {
                 grid-template-columns: 1fr; /* Tetap satu kolom di desktop */
             }
-            .exercise-display {
+            .bi-root .exercise-display {
                 margin-top: 1.5rem; /* Beri margin atas saat menumpuk */
             }
         }
 
-        .container {
+        .bi-root .container {
             background-color: var(--container-light);
             padding: 2rem; /* ~32px */
             border-radius: 12px;
@@ -86,19 +86,19 @@ const CSS = `
             transition: background-color 0.3s ease, box-shadow 0.3s ease;
         }
 
-        h1 {
+        .bi-root h1 {
             color: var(--text-light); /* Will be overridden by dark mode */
             margin-bottom: 1rem;
             text-align: center;
             font-size: 2.2rem; /* ~35.2px */
             transition: color 0.3s ease;
         }
-        p {
+        .bi-root p {
             line-height: 1.6;
             margin-bottom: 1rem;
             font-size: 1rem; /* Base font size */
         }
-        #inputHtml {
+        .bi-root #inputHtml {
             width: calc(100% - 1.25rem); /* Adjust for padding */
             min-height: 10rem; /* ~160px */
             padding: 1rem; /* ~16px */
@@ -115,20 +115,20 @@ const CSS = `
             color: var(--text-light);
             transition: background-color 0.3s ease, color 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease;
         }
-        #inputHtml b {
+        .bi-root #inputHtml b {
             font-weight: bold;
             color: var(--primary-dark-blue);
             transition: color 0.3s ease;
         }
 
-        .text-input-controls, .controls {
+        .bi-root .text-input-controls, .bi-root .controls {
             display: flex;
             flex-wrap: wrap;
             gap: 0.75rem; /* ~12px */
             margin-bottom: 1rem;
             justify-content: center;
         }
-        .text-input-controls button, .controls button {
+        .bi-root .text-input-controls button, .bi-root .controls button {
             padding: 0.6rem 1rem; /* ~9.6px 16px */
             font-size: 0.9rem; /* ~14.4px */
             background-color: #f0f0f0;
@@ -138,16 +138,16 @@ const CSS = `
             cursor: pointer;
             transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
         }
-        .text-input-controls button:hover, .controls button:hover {
+        .bi-root .text-input-controls button:hover, .bi-root .controls button:hover {
             background-color: #e0e0e0;
         }
 
-        .radio-group {
+        .bi-root .radio-group {
             display: flex;
             gap: 1.25rem; /* ~20px */
             align-items: center;
         }
-        .radio-group label {
+        .bi-root .radio-group label {
             font-weight: 600;
             cursor: pointer;
             display: flex;
@@ -155,13 +155,13 @@ const CSS = `
             gap: 0.5rem; /* ~8px */
             transition: color 0.3s ease;
         }
-        .radio-group input[type="radio"] {
+        .bi-root .radio-group input[type="radio"] {
             transform: scale(1.3);
             cursor: pointer;
             accent-color: var(--primary-blue);
         }
 
-        button {
+        .bi-root button {
             padding: 0.75rem 1.5rem; /* ~12px 24px */
             border: none;
             border-radius: 8px;
@@ -171,41 +171,41 @@ const CSS = `
             box-shadow: 0 4px 10px var(--shadow-light);
             font-weight: 600;
         }
-        button:hover {
+        .bi-root button:hover {
             transform: translateY(-2px);
             box-shadow: 0 6px 15px var(--shadow-light);
         }
-        #processInputBtn {
+        .bi-root #processInputBtn {
             background-color: var(--primary-blue);
             color: white;
         }
-        #processInputBtn:hover {
+        .bi-root #processInputBtn:hover {
             background-color: var(--primary-dark-blue);
         }
-        #resetExerciseBtn {
+        .bi-root #resetExerciseBtn {
             background-color: var(--secondary-yellow);
             color: var(--text-light);
         }
-        #resetExerciseBtn:hover {
+        .bi-root #resetExerciseBtn:hover {
             background-color: var(--secondary-dark-yellow);
         }
-        #checkAnswerBtn {
+        .bi-root #checkAnswerBtn {
             background-color: var(--success-green);
             color: white;
         }
-        #checkAnswerBtn:hover {
+        .bi-root #checkAnswerBtn:hover {
             background-color: var(--success-dark-green);
         }
-        #shuffleCardsBtn {
+        .bi-root #shuffleCardsBtn {
             background-color: var(--info-cyan);
             color: white;
         }
-        #shuffleCardsBtn:hover {
+        .bi-root #shuffleCardsBtn:hover {
             background-color: var(--info-dark-cyan);
         }
 
         /* Dark Mode Toggle Button Specific Styles */
-        #darkModeToggle {
+        .bi-root #darkModeToggle {
             position: fixed;
             top: 1.25rem;
             right: 1.25rem;
@@ -224,16 +224,16 @@ const CSS = `
             transition: background-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
             border: none; /* Ensure no default button border */
         }
-        #darkModeToggle:hover {
+        .bi-root #darkModeToggle:hover {
             background-color: #5a6268;
             transform: scale(1.05);
         }
-        #darkModeToggle i {
+        .bi-root #darkModeToggle i {
             font-size: 1em; /* Icon size relative to button font-size */
         }
 
         /* Exercise Display */
-        .exercise-display {
+        .bi-root .exercise-display {
             background-color: #e9ecef;
             padding: 1.5rem; /* ~24px */
             border-radius: 10px;
@@ -242,17 +242,17 @@ const CSS = `
             text-align: center;
             transition: background-color 0.3s ease, box-shadow 0.3s ease;
         }
-        .exercise-info, .exercise-question {
+        .bi-root .exercise-info, .bi-root .exercise-question {
             color: var(--text-light); /* Will be overridden by dark mode */
             transition: color 0.3s ease;
             font-size: 1.1rem;
         }
-        .exercise-question {
+        .bi-root .exercise-question {
             color: #2c3e50;
             font-size: 1.2rem;
             margin-top: 0.5rem;
         }
-        .sentence-context {
+        .bi-root .sentence-context {
             font-size: 1.8rem; /* ~28.8px */
             font-weight: 500;
             margin-top: 1rem;
@@ -271,7 +271,7 @@ const CSS = `
             padding: 0.6rem 0; /* ~9.6px */
             transition: color 0.3s ease;
         }
-        .sentence-context span.text-segment {
+        .bi-root .sentence-context span.text-segment {
             display: inline-block;
             vertical-align: middle;
             padding: 0.125rem 0; /* ~2px */
@@ -280,7 +280,7 @@ const CSS = `
             transition: color 0.3s ease;
         }
         /* --- Penting untuk baris baru dari <br> --- */
-        .sentence-context span.text-segment.line-break {
+        .bi-root .sentence-context span.text-segment.line-break {
             width: 100%; /* Memaksa elemen ini untuk mengambil seluruh lebar */
             height: 0; /* Hindari tinggi yang tidak perlu */
             margin-top: 0.5em; /* Jarak antar baris */
@@ -292,7 +292,7 @@ const CSS = `
         /* End of line break styling */
 
 
-        .placeholder-target {
+        .bi-root .placeholder-target {
             display: inline-flex;
             justify-content: center;
             align-items: center;
@@ -313,19 +313,19 @@ const CSS = `
             cursor: pointer; /* Indicate it's clickable */
         }
         /* Tap-to-place active placeholder (empty placeholder when card is selected) */
-        .placeholder-target.active-placeholder {
+        .bi-root .placeholder-target.active-placeholder {
             border-color: var(--primary-blue);
             box-shadow: 0 0 0 3px rgba(0, 123, 255, 0.5);
             opacity: 1;
             transform: scale(1.02);
         }
         /* Desktop drag-over placeholder */
-        .placeholder-target.drag-over {
+        .bi-root .placeholder-target.drag-over {
             background-color: #cce5ff;
             border-color: var(--primary-blue);
         }
         /* Placeholder when a card is dropped inside */
-        .placeholder-target .card.dropped {
+        .bi-root .placeholder-target .card.dropped {
             margin: 0;
             box-shadow: none;
             font-size: 0.9em; /* Relative to parent (.placeholder-target) */
@@ -340,7 +340,7 @@ const CSS = `
         }
 
         /* Placeholder Number */
-        .placeholder-target::before {
+        .bi-root .placeholder-target::before {
             content: attr(data-placeholder-num);
             position: absolute;
             top: 0.125rem; /* ~2px */
@@ -359,12 +359,12 @@ const CSS = `
             opacity: 0;
             transition: opacity 0.3s ease, color 0.3s ease, background-color 0.3s ease, border-color 0.3s ease;
         }
-        .placeholder-target.show-number::before {
+        .bi-root .placeholder-target.show-number::before {
             opacity: 1;
         }
 
         /* Error Highlight */
-        .placeholder-target.error-highlight {
+        .bi-root .placeholder-target.error-highlight {
             border: 3px dashed var(--danger-red);
             background-color: #fff0f0;
             animation: pulse-error 0.5s infinite alternate;
@@ -377,14 +377,14 @@ const CSS = `
                 box-shadow: 0 0 0 8px rgba(220, 53, 69, 0);
             }
         }
-        .placeholder-target.error-highlight.show-number::before {
+        .bi-root .placeholder-target.error-highlight.show-number::before {
             color: var(--danger-red);
             border-color: var(--danger-red);
             background-color: #ffeaea;
         }
 
         /* --- DRAG ITEMS CONTAINER (KARTU BAWAH) --- */
-        #dragItemsContainer {
+        .bi-root #dragItemsContainer {
             display: flex;
             flex-wrap: wrap; /* Pastikan kartu tetap membungkus ke baris baru jika terlalu banyak */
             flex-direction: row; /* Atur arah tumpukan menjadi baris (horizontal) */
@@ -401,12 +401,12 @@ const CSS = `
             max-height: none; /* Hapus batasan tinggi yang sebelumnya ditambahkan */
             overflow-y: visible; /* Hapus overflow yang sebelumnya ditambahkan */
         }
-        #dragItemsContainer.drag-over {
+        .bi-root #dragItemsContainer.drag-over {
             background-color: #e6f7ff;
             border-color: #91d5ff;
         }
 
-        .card {
+        .bi-root .card {
             background-color: var(--card-light);
             border: 1px solid #dee2e6;
             border-radius: 8px;
@@ -426,16 +426,16 @@ const CSS = `
             min-width: unset; /* Hapus min-width */
             width: auto; /* Biarkan lebar menyesuaikan konten */
         }
-        .card:hover {
+        .bi-root .card:hover {
             transform: scale(1.05);
             box-shadow: 0 5px 15px var(--shadow-light);
         }
         /* Specific for desktop drag: when dragging, make it transparent */
-        .card.dragging {
+        .bi-root .card.dragging {
             opacity: 0.2;
         }
         /* For tap-to-place selected card */
-        .card.selected-for-tap {
+        .bi-root .card.selected-for-tap {
             border-color: var(--primary-blue);
             box-shadow: 0 0 0 3px rgba(0, 123, 255, 0.7); /* Stronger shadow/highlight */
             transform: scale(1.05);
@@ -452,7 +452,7 @@ const CSS = `
         }
 
 
-        .feedback {
+        .bi-root .feedback {
             margin-top: 1.25rem;
             padding: 1rem;
             border-radius: 8px;
@@ -462,32 +462,32 @@ const CSS = `
             display: none;
             transition: background-color 0.3s ease, color 0.3s ease, border-color 0.3s ease;
         }
-        .feedback.correct {
+        .bi-root .feedback.correct {
             background-color: #d4edda;
             color: #155724;
             border: 1px solid #c3e6cb;
             display: block;
         }
-        .feedback.incorrect {
+        .bi-root .feedback.incorrect {
             background-color: #f8d7da;
             color: #721c24;
             border: 1px solid #f5c6cb;
             display: block;
         }
-        .feedback.info {
+        .bi-root .feedback.info {
              background-color: #cfe2ff;
              color: #052c65;
              border: 1px solid #b6d4fe;
              display: block;
         }
-        .feedback ul {
+        .bi-root .feedback ul {
             text-align: left;
             list-style-type: disc;
             margin: 0.6rem auto 0;
             padding-left: 1.25rem;
             max-width: 37.5rem; /* ~600px */
         }
-        .feedback ul li {
+        .bi-root .feedback ul li {
             margin-bottom: 0.3rem;
         }
 
@@ -637,124 +637,124 @@ const CSS = `
 
         /* --- MOBILE SPECIFIC STYLES --- */
         @media (max-width: 768px) {
-            :root {
+            .bi-root {
                 font-size: 14px; /* Reduce base font size for smaller screens */
             }
             .bi-root {
                 padding: 1rem; /* ~14px */
             }
-            .main-wrapper {
+            .bi-root .main-wrapper {
                 grid-template-columns: 1fr; /* Single column layout */
                 gap: 1rem;
             }
-            .container {
+            .bi-root .container {
                 padding: 1rem; /* ~14px */
                 margin-bottom: 0.5rem; /* ~7px */
             }
-            h1 {
+            .bi-root h1 {
                 font-size: 1.8rem; /* ~25.2px */
             }
-            p {
+            .bi-root p {
                 font-size: 0.9rem; /* ~12.6px */
             }
-            #inputHtml {
+            .bi-root #inputHtml {
                 min-height: 8rem; /* ~112px */
                 padding: 0.8rem; /* ~11.2px */
                 font-size: 0.85rem; /* ~11.9px */
             }
-            .text-input-controls, .controls {
+            .bi-root .text-input-controls, .bi-root .controls {
                 gap: 0.6rem; /* ~8.4px */
                 margin-bottom: 0.8rem; /* ~11.2px */
             }
-            .text-input-controls button, .controls button {
+            .bi-root .text-input-controls button, .bi-root .controls button {
                 padding: 0.5rem 0.8rem; /* ~7px 11.2px */
                 font-size: 0.8rem; /* ~11.2px */
             }
-            .radio-group {
+            .bi-root .radio-group {
                 flex-direction: column;
                 align-items: flex-start;
                 gap: 0.8rem;
             }
-            button:not(#darkModeToggle) { /* Exclude dark mode toggle from full width */
+            .bi-root button:not(#darkModeToggle) { /* Exclude dark mode toggle from full width */
                 padding: 0.7rem 1.2rem; /* ~9.8px 16.8px */
                 font-size: 0.95rem; /* ~13.3px */
                 width: 100%;
                 margin-bottom: 0.5rem;
             }
-            #processInputBtn, #shuffleCardsBtn, #resetExerciseBtn, #checkAnswerBtn {
+            .bi-root #processInputBtn, .bi-root #shuffleCardsBtn, .bi-root #resetExerciseBtn, .bi-root #checkAnswerBtn {
                 margin-bottom: 0.8rem;
             }
 
-            .exercise-display {
+            .bi-root .exercise-display {
                 padding: 1rem;
                 margin-top: 0.8rem;
             }
-            .exercise-info, .exercise-question {
+            .bi-root .exercise-info, .bi-root .exercise-question {
                 font-size: 0.9rem;
             }
-            .sentence-context {
+            .bi-root .sentence-context {
                 font-size: 1.3rem; /* ~18.2px */
                 line-height: 1.6;
                 gap: 0.6rem 0.3rem; /* ~8.4px 4.2px */
                 padding: 0.5rem 0;
             }
-            .sentence-context span.text-segment,
-            .placeholder-target {
+            .bi-root .sentence-context span.text-segment,
+            .bi-root .placeholder-target {
                  font-size: 0.9em; /* Relative to .sentence-context */
             }
-            .placeholder-target {
+            .bi-root .placeholder-target {
                 min-width: 3.5rem; /* ~49px */
                 min-height: 2.8rem; /* ~39.2px */
                 padding: 0.2rem; /* ~2.8px */
             }
-            .placeholder-target::before {
+            .bi-root .placeholder-target::before {
                 font-size: 0.5em;
                 top: 0.05rem; /* ~0.7px */
                 right: 0.05rem; /* ~0.7px */
                 padding: 0 0.2rem; /* ~2.8px */
             }
-            #dragItemsContainer {
+            .bi-root #dragItemsContainer {
                 padding: 0.8rem;
                 gap: 0.8rem; /* ~11.2px */
                 min-height: 4rem; /* ~56px; */
             }
-            .card {
+            .bi-root .card {
                 font-size: 1.2rem; /* ~16.8px */
                 padding: 0.6rem 1rem; /* ~8.4px 14px */
                 box-shadow: 0 2px 8px rgba(0, 0, 0, 0.07);
             }
-            .card:hover { /* Disable hover effects for touch devices */
+            .bi-root .card:hover { /* Disable hover effects for touch devices */
                 transform: none;
                 box-shadow: 0 2px 8px rgba(0, 0, 0, 0.07);
             }
             /* Dark mode toggle specific for mobile */
-            #darkModeToggle {
+            .bi-root #darkModeToggle {
                 top: 0.8rem;
                 right: 0.8rem;
                 width: 36px; /* Slightly smaller for mobile */
                 height: 36px;
                 font-size: 1rem;
             }
-            .feedback {
+            .bi-root .feedback {
                 font-size: 1rem;
                 padding: 0.8rem;
             }
-            .feedback ul {
+            .bi-root .feedback ul {
                 padding-left: 1rem;
             }
         }
         @media (max-width: 480px) {
-            :root {
+            .bi-root {
                 font-size: 13px; /* Even smaller base font for very small screens */
             }
-            h1 {
+            .bi-root h1 {
                 font-size: 1.6rem; /* ~20.8px */
             }
-            .sentence-context {
+            .bi-root .sentence-context {
                 font-size: 1.1rem; /* ~14.3px */
                 line-height: 1.5;
             }
-            .card {
+            .bi-root .card {
                 font-size: 1rem; /* ~13px */
                 padding: 0.5rem 0.8rem; /* ~6.5px 10.4px */
             }
@@ -827,6 +827,8 @@ function initBahasa(page) {
 
             let draggedItem = null; // For desktop drag-and-drop
             let selectedCardForTap = null; // For mobile tap-to-place
+            let dragHideTimer = null; // handle setTimeout dragstart (T-15)
+            let disposed = false; // true sesudah _cleanup (unmount)
             let correctOrderDetails = [];
             let initialDragItemsContent = [];
             let placeholderCounter = 0;
@@ -1005,6 +1007,10 @@ function initBahasa(page) {
 
             // --- Desktop Drag-and-Drop Events ---
             function setupCardDesktopDragEvents(card) {
+                // Kartu yang sama bisa melewati setup berulang (shuffle/reset);
+                // pasang listener hanya sekali (pola T-39).
+                if (card._biDragBound) return;
+                card._biDragBound = true;
                 card.addEventListener('dragstart', (e) => {
                     draggedItem = card;
                     if (card.parentNode && card.parentNode.classList.contains('placeholder-target')) {
@@ -1013,8 +1019,10 @@ function initBahasa(page) {
                         draggedItem.originalParent = null;
                     }
 
-                    setTimeout(() => {
-                        card.classList.add('dragging');
+                    if (dragHideTimer) clearTimeout(dragHideTimer);
+                    dragHideTimer = setTimeout(() => {
+                        dragHideTimer = null;
+                        if (!disposed) card.classList.add('dragging');
                     }, 0);
                     e.dataTransfer.setData('text/plain', card.textContent);
                     e.dataTransfer.effectAllowed = 'move';
@@ -1113,6 +1121,11 @@ function initBahasa(page) {
 
             // --- Mobile Tap-to-Place Events for Cards ---
             function setupCardMobileTapEvents(card) {
+                // shuffleCards/resetExercise memanggil setup ini lagi pada
+                // elemen kartu yang sama; tanpa guard satu tap menjalankan
+                // toggle berkali-kali dan kartu tak bisa dipilih (T-39).
+                if (card._biTapBound) return;
+                card._biTapBound = true;
                 card.addEventListener('click', () => {
                     // Check if this card is currently in a placeholder
                     const isCardInPlaceholder = card.closest('.placeholder-target');
@@ -1368,6 +1381,15 @@ function shuffleCards() {
             inputHtml.innerHTML = `Saya <b>punya</b> kucing.<br>Saya <b>suka</b> kopi.<br>Ini adalah <b>buku</b>.`;
             processInputText();
             console.log("DOM content loaded. Initial setup complete.");
+
+            // Router memanggil page._cleanup saat pindah halaman: batalkan
+            // timer tertunda halaman ini (T-15). Listener pada elemen di
+            // dalam page ikut terbuang bersama DOM-nya.
+            page._cleanup = () => {
+                disposed = true;
+                if (dragHideTimer) clearTimeout(dragHideTimer);
+                dragHideTimer = null;
+            };
         }
     
   bootstrap();

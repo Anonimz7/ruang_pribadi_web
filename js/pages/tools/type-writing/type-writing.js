@@ -45,21 +45,37 @@ export function render() {
   const mountPoint = createEl('div', { class: 'tw-mount' });
   container.appendChild(mountPoint);
 
+  // Mode yang sedang terpasang dan status mount hub: back/unmount harus
+  // membatalkan chain setTimeout mode aktif (T-15), dan hasil import dinamis
+  // yang datang sesudah unmount tidak boleh me-render mode ke DOM lepas.
+  let modeCleanup = null;
+  let disposed = false;
+
+  function cleanupMode() {
+    if (modeCleanup) { modeCleanup(); modeCleanup = null; }
+  }
+
   function loadMode(moduleName) {
     import('./' + moduleName + '.js')
       .then((mod) => {
+        if (disposed) return; // hub sudah unmount saat modul dimuat
+        cleanupMode();
         mountPoint.innerHTML = '';
         const backBtn = createEl('button', { class: 'tw-btn tw-back', type: 'button' }, ['← Back to Mode Selection']);
         backBtn.addEventListener('click', () => renderMenu());
         mountPoint.appendChild(backBtn);
-        mountPoint.appendChild(mod.render());
+        const modePage = mod.render();
+        modeCleanup = typeof modePage._cleanup === 'function' ? modePage._cleanup : null;
+        mountPoint.appendChild(modePage);
       })
       .catch(() => {
+        if (disposed) return;
         mountPoint.innerHTML = '<p style="color:var(--c-danger, #f56565);">Failed to load mode. Try again.</p>';
       });
   }
 
   function renderMenu() {
+    cleanupMode(); // tombol Back: hentikan typing mode aktif (T-15)
     mountPoint.innerHTML = '';
     const h1 = createEl('h1', {}, ['Choose a Natural Typer Mode']);
     const nav = createEl('div', { class: 'tw-nav' });
@@ -82,5 +98,9 @@ export function render() {
   page.appendChild(container);
 
   renderMenu();
+  page._cleanup = () => {
+    disposed = true;
+    cleanupMode();
+  };
   return page;
 }

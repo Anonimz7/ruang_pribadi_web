@@ -216,27 +216,31 @@ function fmtSec(ms){
 let TEMPLATES = [];      /* diisi saat boot */
 let STATIC_BANK = [];    /* diisi saat boot */
 
-/* ---------- Mode API backend: AKTIF (fase 1) ----------
+/* ---------- Mode API backend: AKTIF ----------
    Kontrak REST JSON dari backend:
-     GET {baseUrl}/api/nalarquest/bank (publik, hanya published)
-       -> { "version": "x.y.z",
-            "templates": [ <entri template, format = nalarquest-dataset.json> ],
-            "static":    [ <entri soal statis> ] }
+     GET {baseUrl}/api/nalarquest/published (login wajib, semua rank;
+       401 bila token tidak membawa user_id) -> katalog published
+       aman pemain { "templates": [...], "static": [...] } hasil
+       serializer allowlist E6a: metadata + prompt + input ter-strip
+       per entri, TANPA kunci jawaban (tanpa correct/why/canonical/
+       jawaban slot, vars/constraints, explain/explanation). Katalog
+       ini BUKAN bahan instantiate/penilaian lokal: soal dimainkan
+       lewat POST /next dan dinilai POST /answer di server.
      POST {baseUrl}/api/nalarquest/upload (admin, mode A -> draft)
      GET {baseUrl}/api/nalarquest/drafts (admin)
      POST {baseUrl}/api/nalarquest/{id}/publish|reject (admin)
      (cadangan, belum dipakai)
      GET {baseUrl}/api/question?principle=..&type=..&difficulty=..
        -> satu objek entri template/statis
-   Backend fase 1 sudah live (2026-11-01): baca bank publik, unggah
-   admin (mode A -> draft), review draft (publish/reject). Token admin
-   disimpan di sessionStorage (hilang saat tab ditutup) + tombol logout.
+   Endpoint bank publik lama (/api/nalarquest/bank) sudah tidak ada
+   di backend karena membocorkan kunci jawaban; jangan hidupkan
+   lagi. Token sesi aplikasi dibaca authHeaders() di bawah.
 */
 const API_CONFIG = {
   enabled: true,
   baseUrl: "https://www.onetime.my.id",
   endpoints: {
-    dataset: "/api/nalarquest/bank",
+    dataset: "/api/nalarquest/published",
     question: "/api/question",
     login: "/api/auth/login",
     upload: "/api/nalarquest/upload",
@@ -254,7 +258,7 @@ const API_CONFIG = {
 };
 
 const datasetState = {
-  source: "memuat\u2026",   /* file | bawaan | api | campuran */
+  source: "memuat\u2026",   /* file | bawaan | api (katalog published) | campuran */
   note: "",
   customIds: []        /* id entri hasil tambah-manual / muat-file */
 };
@@ -296,32 +300,180 @@ async function loadDataset(){
   drawDatasetPanel();
 }
 
-/* ---------- API backend (lengkap, tapi NONAKTIF) ---------- */
+/* ---------- Katalog published (E6b) ----------
+   Respons GET /published divalidasi + dibersihkan allowlist di
+   klien juga, bukan dipercaya mentah: bila server keliru mengirim
+   field kunci, field itu dibuang di sini dan tidak pernah masuk
+   state. Entri katalog ditandai catalog_only saat diterapkan:
+   hanya untuk panel/filter/metadata, tidak pernah dipilih draw
+   atau instantiate lokal (tidak punya vars/kunci) — soal katalog
+   dimainkan lewat mode server /next yang sudah ada. */
+function publishedText(v){ return typeof v === "string" ? v : null; }
+function publishedInt(v){ return Number.isInteger(v) ? v : null; }
+function publishedTextList(v){
+  return Array.isArray(v) ? v.filter(x => typeof x === "string") : [];
+}
+function publishedIntList(v){
+  return Array.isArray(v) ? v.filter(x => Number.isInteger(x)) : [];
+}
+function sanitizePublishedInput(spec){
+  if(!spec || typeof spec !== "object" || Array.isArray(spec))
+    return { kind: null };
+  if(spec.kind === "choice"){
+    const texts = [];
+    if(Array.isArray(spec.options)){
+      spec.options.forEach(o => {
+        if(o && typeof o === "object" && typeof o.text === "string")
+          texts.push(o.text);
+      });
+    }
+    /* Urutan penulis tidak dipertahankan (sama seperti serializer
+       E6a): posisi opsi benar di bank tidak boleh bisa dicocokkan
+       ke opsi ter-render /next. correct/why dibuang. */
+    texts.sort();
+    return { kind: "choice", options: texts.map(text => ({ text })) };
+  }
+  if(spec.kind === "keypad" || spec.kind === "palette"){
+    return { kind: spec.kind,
+             maxLength: publishedInt(spec.maxLength),
+             keys: publishedTextList(spec.keys),
+             layout: publishedIntList(spec.layout) };
+  }
+  if(spec.kind === "fill"){
+    const out = { kind: "fill",
+      parts: publishedTextList(spec.parts),
+      /* slots[].answer adalah kunci: hanya width yang lolos. */
+      slots: Array.isArray(spec.slots)
+        ? spec.slots.map(sl => ({ width: publishedInt(
+            sl && typeof sl === "object" ? sl.width : null) }))
+        : [] };
+    const keys = publishedTextList(spec.keys);
+    if(keys.length){
+      out.keys = keys;
+      out.layout = publishedIntList(spec.layout);
+    }
+    return out;
+  }
+  return { kind: publishedText(spec.kind) };
+}
+/* PENTING (insiden 2026-12): pembersih katalog ini allowlist, bukan
+   denylist, karena endpoint bank lama membocorkan seluruh kunci
+   jawaban dan kontrak E6a adalah katalog published mengalir ke
+   pemain tanpa kunci dalam bentuk apa pun sementara penilaian
+   tetap di server. Menambah field di sini bisa meneruskan lagi
+   kebocoran itu bila server keliru mengirimnya -- vars/constraints
+   dapat menurunkan jawaban template, explain/why menjelaskannya,
+   dan correct/canonical/jawaban slot adalah kuncinya langsung --
+   jadi jangan tambah field tanpa persetujuan Orca/integrator dan
+   uji kebocoran field baru itu. */
+function sanitizePublishedEntry(entry, kind){
+  if(!entry || typeof entry !== "object" || Array.isArray(entry))
+    return null;
+  const id = publishedText(entry.id);
+  const prompt = publishedText(entry.prompt);
+  if(!id || !id.trim() || !prompt || !prompt.trim()) return null;
+  const out = {
+    id: id,
+    kind: kind,
+    type: publishedText(entry.type),
+    principle: publishedText(entry.principle),
+    domain: publishedText(entry.domain),
+    surface_domain: publishedText(entry.surface_domain),
+    surface_distance: publishedInt(entry.surface_distance),
+    difficulty: publishedInt(entry.difficulty),
+    contrast_with: publishedTextList(entry.contrast_with),
+    prompt: prompt,
+    input: sanitizePublishedInput(entry.input)
+  };
+  if(kind === "static"){
+    out.source = "static";
+    out.template_id = null;
+  }
+  return out;
+}
+function sanitizePublishedCatalog(data){
+  /* Kontrak E6a selalu mengirim templates + static; satu boleh
+     absen, tetapi field yang hadir harus array dan keduanya
+     bukan array berarti bentuk respons salah -> fallback. */
+  if(!data || typeof data !== "object" || Array.isArray(data)
+     || (data.templates !== undefined && !Array.isArray(data.templates))
+     || (data.static !== undefined && !Array.isArray(data.static))
+     || (!Array.isArray(data.templates) && !Array.isArray(data.static)))
+    throw new Error("bentuk respons katalog published tidak dikenali");
+  const seen = new Set();
+  let dropped = 0;
+  const clean = (list, kind) => {
+    const out = [];
+    (list || []).forEach(entry => {
+      const cleanEntry = sanitizePublishedEntry(entry, kind);
+      if(!cleanEntry || seen.has(cleanEntry.id)){ dropped++; return; }
+      seen.add(cleanEntry.id);
+      out.push(cleanEntry);
+    });
+    return out;
+  };
+  return { templates: clean(data.templates, "template"),
+           static: clean(data.static, "static"),
+           dropped: dropped };
+}
 async function fetchDatasetFromAPI(){
   if(!API_CONFIG.enabled) throw new Error("mode API nonaktif (API_CONFIG.enabled = false)");
   if(!API_CONFIG.baseUrl) throw new Error("API_CONFIG.baseUrl belum diisi");
-  const url = API_CONFIG.baseUrl.replace(/\/+$/, "") + API_CONFIG.endpoints.dataset;
-  const res = await fetchWithTimeout(url, API_CONFIG.timeoutMs);
-  if(!res.ok) throw new Error("API HTTP " + res.status);
-  return res.json();
+  if(!nqToken()){
+    const err = new Error("belum login");
+    err.status = 401; err.code = "no-token";
+    throw err;
+  }
+  /* apiFetch memasang Authorization Bearer sesi aplikasi lewat
+     authHeaders() + timeout API_CONFIG.timeoutMs yang sama dengan
+     endpoint server lain. */
+  return apiFetch(API_CONFIG.endpoints.dataset);
 }
 async function useApiDataset(){
-  const data = await fetchDatasetFromAPI();
-  applyDataset(data, "api");
-  /* Catatan URL API tidak ditampilkan di panel (hanya sumber + jumlah). */
-  datasetState.note = "";
+  const catalog = sanitizePublishedCatalog(await fetchDatasetFromAPI());
+  /* Entri kustom lokal menang atas katalog ber-id sama: id ganda
+     akan mengaburkan panel dan pool lokal. */
+  const customIds = new Set(datasetState.customIds);
+  let dropped = catalog.dropped;
+  const markCatalog = list => list.filter(entry => {
+    if(customIds.has(entry.id)){ dropped++; return false; }
+    entry.catalog_only = true;
+    return true;
+  });
+  const templates = markCatalog(catalog.templates);
+  const staticBank = markCatalog(catalog.static);
+  applyDataset({ templates: templates, static: staticBank }, "api");
+  const notes = [];
+  if(!catalog.templates.length && !catalog.static.length && !catalog.dropped)
+    notes.push("Katalog published kosong \u2014 belum ada soal terbit di server.");
+  if(dropped)
+    notes.push(dropped + " entri katalog dibuang (id/prompt tidak sah, "
+      + "duplikat, atau bentrok entri kustom).");
+  datasetState.note = notes.join(" ");
   refreshAfterDatasetChange();
 }
 
-/* Muat dari API dulu; gagal -> file lokal (fallback lama). API yang
-   sukses tapi banknya kosong TETAP dipakai (bukan fallback): bank
-   kosong berarti belum ada yang published, bukan API rusak. */
+/* Muat katalog published dulu; gagal (belum login/401, jaringan,
+   timeout, bentuk salah) -> file lokal/bawaan seperti dulu, dengan
+   catatan yang membedakan sebabnya. Katalog yang sukses tapi
+   kosong TETAP dipakai sebagai katalog kosong (bukan fallback
+   diam-diam): kosong berarti belum ada yang published, bukan API
+   rusak. */
 async function loadFromApiOrFile(){
   try {
     await useApiDataset();
   } catch(e) {
     await loadDataset();
-    datasetState.note += " (API gagal: " + e.message + ")";
+    let sebab;
+    if(e && e.code === "no-token")
+      sebab = "katalog published butuh login \u2014 belum login";
+    else if(e && e.status === 401)
+      sebab = "katalog published ditolak (401) \u2014 sesi habis, login ulang";
+    else if(e && e.name === "AbortError")
+      sebab = "katalog published timeout";
+    else
+      sebab = "API gagal: " + (e && e.message ? e.message : e);
+    datasetState.note += " (" + sebab + "; pakai dataset lokal)";
     refreshAfterDatasetChange();
   }
 }
@@ -740,6 +892,9 @@ function addDatasetEntry(kind, obj, deferRefresh){
   const allIds = new Set(TEMPLATES.map(t => t.id).concat(STATIC_BANK.map(s => s.id)));
   if(!obj.id || allIds.has(obj.id))
     return { ok:false, errors:["id kosong atau sudah dipakai: " + obj.id] };
+  /* Entri manual/impor adalah entri lokal yang bisa dimainkan;
+     tanda katalog hanya milik entri /published. */
+  delete obj.catalog_only;
   if(kind === "static"){
     obj.source = "static";
     if(obj.template_id === undefined) obj.template_id = null;
@@ -867,7 +1022,8 @@ function drawDatasetPanel(){
      sudah jelas; catatan kegagalan tetap tampil bila API gagal. */
   el.innerHTML =
     "Template: " + TEMPLATES.length + " &middot; Statis: " + STATIC_BANK.length +
-    " &middot; Valid: " + v.validCount +
+    " &middot; Valid lokal: " + v.validCount +
+    (v.catalogCount ? " &middot; Katalog server: " + v.catalogCount : "") +
     (datasetState.note ? "<br>" + escapeHtml(datasetState.note) : "");
   const list = document.getElementById("ds-custom-list");
   if(!list) return;
@@ -1034,20 +1190,23 @@ function validateTemplate(tpl){
 function runValidation(){
   const validIds = new Set();
   const invalid = [];
-  TEMPLATES.forEach(t => {
-    const errs = validateTemplate(t);
-    if(errs.length) invalid.push({ id: t.id || "(tanpa id)", errors: errs });
-    else validIds.add(t.id);
-  });
-  STATIC_BANK.forEach(s => {
-    const errs = validateTemplate(s);
-    if(errs.length) invalid.push({ id: s.id || "(tanpa id)", errors: errs });
-    else validIds.add(s.id);
-  });
+  let catalogCount = 0;
+  const check = entry => {
+    /* Entri katalog published memang tanpa kunci/vars, jadi bukan
+       entri lokal yang gagal validasi: jangan hitung invalid, dan
+       jangan masuk validIds (pool latihan lokal). */
+    if(entry.catalog_only){ catalogCount++; return; }
+    const errs = validateTemplate(entry);
+    if(errs.length) invalid.push({ id: entry.id || "(tanpa id)", errors: errs });
+    else validIds.add(entry.id);
+  };
+  TEMPLATES.forEach(check);
+  STATIC_BANK.forEach(check);
   state.validation = {
     validCount: validIds.size,
     invalid,
-    validIds
+    validIds,
+    catalogCount
   };
 }
 
@@ -1132,6 +1291,9 @@ function buildInput(spec, scope){
   return null;
 }
 function instantiate(tpl){
+  /* Katalog published tidak punya vars/kunci: tidak pernah
+     di-instantiate lokal, soal dimainkan lewat /next. */
+  if(!tpl || tpl.catalog_only) return null;
   for(let attempt = 0; attempt < 400; attempt++){
     const scope = resolveVars(tpl.vars || {});
     if(!checkConstraints(tpl.constraints, scope)) continue;
@@ -1219,9 +1381,7 @@ function testRender(tpl){
 /* ============================================================
    5. Pool & pick
    ============================================================ */
-function matchesItem(item, filters, sourceKind){
-  /* v0.7.1: entri yang ditolak validasi tidak pernah masuk pool */
-  if(!state.validation.validIds.has(item.id)) return false;
+function matchesItemFilters(item, filters, sourceKind){
   if(sourceKind === "static"  && filters.srcFilter === "template") return false;
   if(sourceKind === "template"&& filters.srcFilter === "static")   return false;
   if(filters.mode !== "all" && item.type !== filters.mode) return false;
@@ -1229,19 +1389,37 @@ function matchesItem(item, filters, sourceKind){
   if(filters.principle !== "all" && item.principle !== filters.principle) return false;
   return true;
 }
+function matchesItem(item, filters, sourceKind){
+  /* Pool latihan lokal: katalog published tidak pernah masuk,
+     walau id-nya kebetulan ada di validIds. */
+  if(item.catalog_only) return false;
+  /* v0.7.1: entri yang ditolak validasi tidak pernah masuk pool */
+  if(!state.validation.validIds.has(item.id)) return false;
+  return matchesItemFilters(item, filters, sourceKind);
+}
 function availablePrinciples(filters){
   const set = new Set();
+  /* Prinsip katalog ikut tampil untuk filter mode server; prinsip
+     lokal hanya dari entri valid yang bisa dimainkan lokal. */
   TEMPLATES.forEach(t => {
-    if(matchesItem(t, filters, "template")) set.add(t.principle);
+    if(matchesItem(t, filters, "template")
+       || (t.catalog_only && matchesItemFilters(t, filters, "template")))
+      set.add(t.principle);
   });
   STATIC_BANK.forEach(s => {
-    if(matchesItem(s, filters, "static")) set.add(s.principle);
+    if(matchesItem(s, filters, "static")
+       || (s.catalog_only && matchesItemFilters(s, filters, "static")))
+      set.add(s.principle);
   });
-  return [...set].sort();
+  return [...set].filter(p => typeof p === "string" && p).sort();
 }
 function pickSoal(filters){
-  const staticCandidates = STATIC_BANK.filter(s => matchesItem(s, filters, "static"));
-  const tplCandidates = TEMPLATES.filter(t => matchesItem(t, filters, "template"));
+  /* Draw lokal hanya dari dataset bawaan/file/custom; entri
+     katalog dimainkan lewat mode server /next. */
+  const staticCandidates = STATIC_BANK.filter(s =>
+    !s.catalog_only && matchesItem(s, filters, "static"));
+  const tplCandidates = TEMPLATES.filter(t =>
+    !t.catalog_only && matchesItem(t, filters, "template"));
 
   const hasStatic   = staticCandidates.length > 0;
   const hasTemplate = tplCandidates.length > 0;
@@ -1266,6 +1444,7 @@ function pickSoal(filters){
   return null;
 }
 function instantiateStatic(s){
+  if(!s || s.catalog_only) return null;
   /* lewat buildInput supaya default keys/layout terisi */
   const input = buildInput(s.input, {});
   if(!input) return null;
@@ -1316,7 +1495,7 @@ const state = {
   pending: null,
   lastKey: null,
   stats: { ok:0, no:0, streak:0, best:0, byPrinciple: {} },
-  validation: { validCount: 0, invalid: [], validIds: new Set() },
+  validation: { validCount: 0, invalid: [], validIds: new Set(), catalogCount: 0 },
   srcTab: "soal",
   /* Fase 2C: mode server (soal + nilai dari server) vs latihan lokal.
      noPlay = halaman tidak boleh memainkan soal (belum login).
@@ -1901,12 +2080,18 @@ function fmt(n, d){
 function drawBankStatus(){
   const el = els.bankStatus;
   el.innerHTML = "";
-  const { validCount, invalid } = state.validation;
+  const { validCount, invalid, catalogCount } = state.validation;
+  const catalogNote = catalogCount
+    ? " \u00b7 " + catalogCount
+      + " entri katalog published (dimainkan lewat server)"
+    : "";
 
   if(invalid.length === 0){
     const ok = document.createElement("div");
     ok.className = "val-ok";
-    ok.textContent = "Semua " + validCount + " entri valid.";
+    ok.textContent = catalogCount
+      ? validCount + " entri lokal valid" + catalogNote + "."
+      : "Semua " + validCount + " entri valid.";
     el.appendChild(ok);
     return;
   }
@@ -1924,7 +2109,7 @@ function drawBankStatus(){
 
   const ok = document.createElement("div");
   ok.className = "val-ok";
-  ok.textContent = validCount + " entri valid.";
+  ok.textContent = validCount + " entri lokal valid" + catalogNote + ".";
   el.appendChild(ok);
 }
 

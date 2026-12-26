@@ -51,6 +51,26 @@ export function createAppBar() {
   loginBtn.className = 'btn btn--primary btn--sm';
   loginBtn.setAttribute('aria-label', 'Login / Logout');
 
+  // Satu listener untuk seumur tombol: updateLoginBtn dipanggil tiap
+  // token/username berubah, jadi addEventListener di dalamnya menumpuk
+  // handler (logout/showLogin jalan berkali-kali per klik).
+  let loggingOut = false;
+  loginBtn.addEventListener('click', async () => {
+    if (!store.token) {
+      showLogin();
+      return;
+    }
+    if (loggingOut) return;
+    loggingOut = true;
+    try {
+      await Auth.logout();
+      window.location.hash = '/';
+      window.location.reload();
+    } finally {
+      loggingOut = false;
+    }
+  });
+
   const updateLoginBtn = () => {
     if (store.token) {
       const displayName = store.username || 'User';
@@ -59,19 +79,9 @@ export function createAppBar() {
         <span style="margin-left:4px;">${icons['log-out']}</span>
       `;
       loginBtn.title = 'Logout';
-      loginBtn.onclick = null;
-      loginBtn.addEventListener('click', async () => {
-        await Auth.logout();
-        window.location.hash = '/';
-        window.location.reload();
-      });
     } else {
       loginBtn.innerHTML = `<span class="login-text">Login</span>`;
       loginBtn.title = 'Login';
-      loginBtn.onclick = null;
-      loginBtn.addEventListener('click', () => {
-        showLogin();
-      });
     }
   };
 

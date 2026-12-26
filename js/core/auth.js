@@ -1,6 +1,6 @@
 /* core/auth.js — Authentication layer (mirrors Flutter AuthApi) */
-import Api, { ApiError } from './api.js';
-import { store } from './state.js';
+import Api, { ApiError, setTokenRefresher } from './api.js';
+import { store, bumpSessionGeneration, currentSessionGeneration } from './state.js';
 import { tierRank, isAdminRank } from './tiers.js';
 
 /**
@@ -29,14 +29,21 @@ function isTokenExpired(token) {
  * Derive effective rank from user payload (backend-provided rank wins).
  */
 function userRank(user) {
-  const rank = Number(user?.rank);
-  return Number.isFinite(rank) && rank >= 0 ? rank : tierRank(user?.tier);
+  // E3: hanya rank numerik sungguhan yang dipercaya. Number(null),
+  // Number(''), dan Number(false) semuanya 0 = rank admin, jadi
+  // rank null/kosong dari backend tidak boleh menjadi admin;
+  // jatuh ke rank tier (tier tak dikenal = guest).
+  const rank = user?.rank;
+  return typeof rank === 'number' && Number.isFinite(rank) && rank >= 0
+    ? rank
+    : tierRank(user?.tier);
 }
 
 /**
  * Persist user data + token to localStorage + Proxy store.
  */
 function saveSession(token, user) {
+  bumpSessionGeneration();
   localStorage.setItem('jwt_token', token);
   localStorage.setItem('user_data', JSON.stringify(user));
   store.token = token;
@@ -70,6 +77,7 @@ export async function loadSession() {
 }
 
 export function clearSession() {
+  bumpSessionGeneration();
   store.token = null;
   store.user = null;
   store.username = '';
@@ -85,9 +93,15 @@ export const Auth = {
    * Returns the user object on success.
    */
   async login(username, password) {
+    const generation = currentSessionGeneration();
     const r = await Api.post('/auth/login', { username, password });
     if (!r?.access_token) {
       throw new ApiError(r?.detail || 'Login failed', 401);
+    }
+    if (generation !== currentSessionGeneration()) {
+      // Sesi lain sudah terpasang selama login ini berjalan;
+      // respons yang lebih tua tidak menimpanya.
+      return store.user;
     }
     saveSession(r.access_token, r.user ?? {});
     return store.user;
@@ -105,6 +119,7 @@ export const Auth = {
    * Handles auto-refresh if needed.
    */
   async me() {
+    const generation = currentSessionGeneration();
     let token = store.token;
     if (token && isTokenExpired(token)) {
       // Attempt token refresh before calling /me
@@ -113,7 +128,18 @@ export const Auth = {
     }
     const r = await Api.get('/auth/me');
     if (!r) throw new Error('You must log in to access this feature.');
-    saveSession(token || store.token || '', r);
+    if (generation !== currentSessionGeneration()
+        && store.token !== token) {
+      // Logout/login akun lain selama /me berjalan: data user
+      // lama tidak boleh menimpa sesi baru. (Refresh token sesi
+      // yang sama menaikkan generasi tetapi token hasil refresh
+      // yang dipakai di bawah.)
+      if (!store.token) {
+        throw new Error('Your session has expired. Please log in again.');
+      }
+      return store.user;
+    }
+    saveSession(store.token || token || '', r);
     return store.user;
   },
 
@@ -122,6 +148,7 @@ export const Auth = {
   },
 
   async changePassword(oldPassword, newPassword) {
+    const generation = currentSessionGeneration();
     const r = await Api.put('/auth/change-password', {
       old_password: oldPassword,
       new_password: newPassword,
@@ -129,7 +156,8 @@ export const Auth = {
     // Ganti password mencabut token lama (pwdv tidak cocok lagi);
     // backend mengembalikan token segar dan sesi harus diganti
     // sekarang, kalau tidak request berikutnya 401 auto-logout.
-    if (r?.access_token) {
+    if (r?.access_token
+        && generation === currentSessionGeneration()) {
       saveSession(r.access_token, r.user ?? store.user ?? {});
     }
     return r;
@@ -140,9 +168,13 @@ export const Auth = {
    *   rank <= minTier  ->  dapat akses.
    * minTier default = tier dasar -> semua user login (rank <= max) lolos.
    */
-  canAccess(appKey, minTier = 3) {
-    const need = Number.isFinite(minTier) ? minTier : 3;
-    return store.rank <= need || store.rank <= tierRank('admin');
+  canAccess(appKey, minTier) {
+    // E3 default-deny: minTier tidak dikenal/tidak valid berarti
+    // tidak ada yang boleh, bukan tier dasar untuk semua orang.
+    if (typeof minTier !== 'number' || !Number.isFinite(minTier)) {
+      return false;
+    }
+    return store.rank <= minTier;
   },
 
   // Bacaan cepat: apakah user berguna admin (rank tertinggi).
@@ -163,18 +195,28 @@ let refreshPromise = null;
  */
 async function refreshToken() {
   if (refreshPromise) return refreshPromise; // Deduplicate concurrent refresh calls
-  refreshPromise = _doRefresh();
-  const result = await refreshPromise;
-  refreshPromise = null;
-  return result;
+  const promise = _doRefresh();
+  refreshPromise = promise;
+  try {
+    return await promise;
+  } finally {
+    if (refreshPromise === promise) refreshPromise = null;
+  }
 }
 
 async function _doRefresh() {
   const token = store.token;
+  const generation = currentSessionGeneration();
   if (!token) return null;
   try {
     // Backend uses /auth/refresh to issue a new token
     const r = await Api.post('/auth/refresh', { token });
+    if (generation !== currentSessionGeneration()
+        || store.token !== token) {
+      // Sesi berganti selama refresh: token hasil refresh sesi
+      // lama dibuang, sesi sekarang yang berlaku.
+      return store.token || null;
+    }
     if (r?.access_token && !isTokenExpired(r.access_token)) {
       saveSession(r.access_token, store.user || {});
       return r.access_token;
@@ -184,6 +226,9 @@ async function _doRefresh() {
     return null;
   }
 }
+
+// E1: api.js memakai refresh ini untuk retry sekali sesudah 401.
+setTokenRefresher(refreshToken);
 
 // Menu config loading is handled separately by drawer.js
 // to avoid circular dependencies (menu-config imports ui/icons)

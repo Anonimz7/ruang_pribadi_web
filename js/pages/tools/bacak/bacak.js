@@ -404,11 +404,13 @@ export function render() {
     displayCard(false);
   }
 
+  const nextCardTimers = new Set();
   function nextCard() {
     if (shuffledData.length === 0) return;
     const effect = EFFECTS[Math.floor(Math.random() * EFFECTS.length)];
     flashcard.classList.add(effect);
-    setTimeout(() => {
+    const timerId = setTimeout(() => {
+      nextCardTimers.delete(timerId);
       flashcard.classList.remove(effect);
       currentCardIndex = (currentCardIndex + 1) % shuffledData.length;
       displayCard(false);
@@ -417,6 +419,7 @@ export function render() {
       flashcard.classList.remove('bk-reset');
       updateProgress();
     }, 500);
+    nextCardTimers.add(timerId);
   }
 
   // === WIRE EVENTS ===
@@ -431,6 +434,13 @@ export function render() {
 
   // Init
   filterDataList();
+
+  // Router memanggil page._cleanup saat pindah halaman: batalkan timer
+  // animasi kartu yang masih tertunda.
+  page._cleanup = () => {
+    nextCardTimers.forEach((timerId) => clearTimeout(timerId));
+    nextCardTimers.clear();
+  };
 
   return page;
 }
