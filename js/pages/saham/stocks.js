@@ -414,7 +414,19 @@ async function loadAnalysis(ticker, { keepCompare = false } = {}) {
   stockState.foreignTypes = null;
   stockState.shareHolders = null;
   stockState.financials = null;
-  if (!keepCompare) clearCompare();
+  if (!keepCompare) {
+    clearCompare();
+  } else {
+    // Add-compare yang masih jalan hasil-nya dibuang oleh loadEpoch baru;
+    // batalkan eksplisit agar indikator loading-nya tidak tertinggal.
+    stockState.compareEpoch++;
+    stockState.compareLoading = false;
+  }
+  // Debounce pencarian yang belum meletus (mis. Enter sebelum 300ms) harus
+  // mati di sini: timer lama akan memanggil pencarian sebagai epoch baru
+  // yang sah dan membuka lagi dropdown di atas analisis.
+  clearTimeout(stockState._searchDebounce);
+  stockState._searchDebounce = null;
   stockState.searchEpoch++; // hasil pencarian lama tidak boleh membuka lagi
   stockState.searching = false;
   renderStatusPencarian();
@@ -457,11 +469,17 @@ async function loadAnalysis(ticker, { keepCompare = false } = {}) {
   }
 }
 
+// Token kepemilikan compareLoading: hanya add terakhir yang boleh
+// mematikannya di finally, agar finally request basi tidak mematikan
+// indikator request baru yang menggantikannya.
+let compareAddSeq = 0;
+
 async function addCompare(ticker) {
   const t = ticker.toUpperCase();
   if (stockState.compareTickers.includes(t)) return;
   // compareEpoch naik saat cleanup/ganti ticker/hapus: hasil add yang
   // datang terlambat tidak boleh menghidupkan lagi compare yang dibatalkan.
+  const addSeq = ++compareAddSeq;
   const epoch = stockState.compareEpoch;
   const loadEpoch = stockState.loadEpoch;
   const isCurrent = () => epoch === stockState.compareEpoch
@@ -479,9 +497,14 @@ async function addCompare(ticker) {
   } catch (e) {
     if (isCurrent()) toast('Failed to compare: ' + (e.message || e), 'danger');
   } finally {
+    // Reset juga saat hasil dibuang sebagai basi (removeCompare/loadAnalysis
+    // sudah mereset lebih dulu, ini penjaga jalur basi lain), tetapi hanya
+    // bila tidak ada add yang lebih baru yang kini memiliki indikatornya.
+    if (addSeq === compareAddSeq) stockState.compareLoading = false;
     if (isCurrent()) {
-      stockState.compareLoading = false;
       renderCompareBar(); renderAnalysis();
+    } else if (addSeq === compareAddSeq && stockRootEl) {
+      renderCompareBar();
     }
   }
 }
@@ -500,7 +523,11 @@ async function refreshCompare(ticker, loadEpoch = stockState.loadEpoch) {
 }
 
 function removeCompare(ticker) {
+  // Epoch naik membatalkan add-compare yang masih jalan; indikator
+  // loading-nya ikut dimatikan di sini karena finally basi tidak
+  // (dan tidak boleh) mengurusnya bila request baru sudah mulai.
   stockState.compareEpoch++;
+  stockState.compareLoading = false;
   stockState.compareTickers = stockState.compareTickers.filter(t => t !== ticker);
   delete stockState.compareData[ticker];
   if (!stockState.compareTickers.length) stockState.compareMode = false;
