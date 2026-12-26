@@ -109,9 +109,11 @@ function playVideo(record) {
   // Backend route: /api/video/stream/{user_id}/{file_name} — streams inline
   // (no attachment header), so the browser actually plays the video.
   const url = ApiConfig.baseUrl + ApiConfig.prefix + '/video/stream/' + userId + '/' + encodeURIComponent(record.fileName);
-  const token = store.token;
-  const fullUrl = token ? `${url}?token=${token}` : url;
-  window.open(fullUrl, '_blank');
+  const resource = '/api/video/stream/' + userId + '/' + record.fileName;
+  Api.openTicketedUrl(
+    Api.fetchTicket('stream', resource)
+      .then((ticket) => `${url}?ticket=${encodeURIComponent(ticket)}`))
+    .catch((e) => toast('Stream gagal: ' + (e.message || e), 'danger'));
 }
 
 function downloadVideo(record) {
@@ -121,9 +123,10 @@ function downloadVideo(record) {
   // Backend route: /api/video/download-file/{user_id}/{file_name} — sends
   // Content-Disposition: attachment, so the browser downloads the file.
   const url = ApiConfig.baseUrl + ApiConfig.prefix + '/video/download-file/' + userId + '/' + encodeURIComponent(record.fileName);
-  const token = store.token;
-  const fullUrl = token ? `${url}?token=${token}` : url;
-  window.open(fullUrl, '_blank');
+  Api.openTicketedUrl(
+    Api.fetchTicket('download')
+      .then((ticket) => `${url}?ticket=${encodeURIComponent(ticket)}`))
+    .catch((e) => toast('Download gagal: ' + (e.message || e), 'danger'));
 }
 
 /* ─── WebSocket ─── */
@@ -131,14 +134,18 @@ function stopWsKeepalive() {
   if (state.wsPingTimer) { clearInterval(state.wsPingTimer); state.wsPingTimer = null; }
 }
 
-function connectWebSocket() {
+async function connectWebSocket() {
   if (!rootEl) return; // sudah unmount; jangan bangkitkan WS
   const gen = mountGeneration;
   const userId = store.user?.user_id || store.username;
   if (!userId) return;
   let wsUrl = ApiConfig.baseUrl.replace(/^http/, 'ws') + '/ws/video-progress/' + userId;
-  const token = store.token;
-  if (token) wsUrl += '?token=' + encodeURIComponent(token);
+  let ticket;
+  try {
+    ticket = await Api.fetchTicket('video');
+  } catch (_) { return; }
+  if (!isCurrentMount(gen)) return;
+  wsUrl += '?ticket=' + encodeURIComponent(ticket);
   let socket;
   try {
     socket = new WebSocket(wsUrl);

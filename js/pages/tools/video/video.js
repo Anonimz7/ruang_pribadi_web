@@ -238,15 +238,22 @@ function connectProgressWebSocket() {
   if (state.wsReconnectTimer) { clearTimeout(state.wsReconnectTimer); state.wsReconnectTimer = null; }
   const userId = store.user?.user_id || store.username;
   if (!userId) return;
-  let wsUrl = ApiConfig.baseUrl.replace(/^http/, 'ws') + '/ws/video-progress/' + userId;
-  const token = store.token;
-  if (token) wsUrl += '?token=' + encodeURIComponent(token);
   state.wsRetries = 0;
-  openProgressWebSocket(wsUrl);
+  openProgressWebSocket();
 }
 
-function openProgressWebSocket(wsUrl) {
+async function openProgressWebSocket() {
   const gen = mountGeneration;
+  const userId = store.user?.user_id || store.username;
+  if (!userId) return;
+  let wsUrl = ApiConfig.baseUrl.replace(/^http/, 'ws') + '/ws/video-progress/' + userId;
+  // Tiket segar tiap koneksi/reconnect; URL bertiket lama tidak dipakai ulang.
+  let ticket;
+  try {
+    ticket = await Api.fetchTicket('video');
+  } catch (_) { return; }
+  if (!isCurrentMount(gen)) return;
+  wsUrl += '?ticket=' + encodeURIComponent(ticket);
   let socket;
   try {
     socket = new WebSocket(wsUrl);
@@ -315,7 +322,7 @@ function openProgressWebSocket(wsUrl) {
       const delay = Math.min(500 * Math.pow(2, state.wsRetries || 0), 10000);
       state.wsRetries = (state.wsRetries || 0) + 1;
       state.wsReconnectTimer = setTimeout(() => {
-        if (isCurrentMount(gen)) openProgressWebSocket(wsUrl);
+        if (isCurrentMount(gen)) openProgressWebSocket();
       }, delay);
     }
   };

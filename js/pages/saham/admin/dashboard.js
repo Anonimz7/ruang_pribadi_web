@@ -18,13 +18,6 @@ export function render() {
     logLines: [],
     logFile: '',
     logsLoading: false,
-    epoch: 0,
-    logsEpoch: 0,
-    statsEpoch: 0,
-    statusEpoch: 0,
-    // Epoch bersama penulis scraperRunning (WS, Run, REST): snapshot REST
-    // yang mulai sebelum event WS tidak boleh menimpa status WS itu.
-    scraperEpoch: 0,
   };
 
   const container = createEl('div', { class: 'admin-dashboard' }, []);
@@ -121,20 +114,13 @@ export function render() {
     }
 
     async function loadLogs() {
-      const epoch = ++state.logsEpoch;
-      const pageEpoch = state.epoch;
-      const logType = state.logType;
-      const stale = () => epoch !== state.logsEpoch || pageEpoch !== state.epoch
-        || logType !== state.logType;
       state.logsLoading = true;
       renderLogContent();
       try {
-        const res = await Api.get(`/admin/logs/${logType}`, { lines: 120 });
-        if (stale()) return;
+        const res = await Api.get(`/admin/logs/${state.logType}`, { lines: 120 });
         state.logLines = Array.isArray(res?.lines) ? res.lines : [];
         state.logFile = res?.file || '';
       } catch (e) {
-        if (stale()) return;
         state.logLines = [];
         state.logFile = '';
       }
@@ -250,17 +236,10 @@ export function render() {
     };
     renderRunBtn();
     runBtn.addEventListener('click', async () => {
-      const pageEpoch = state.epoch;
-      const scraperEpoch = state.scraperEpoch;
       try {
         const res = await Api.post('/admin/scraper/run');
-        if (pageEpoch !== state.epoch) return;
         if (res?.success) {
-          // Event WS selama POST lebih baru daripada respons ini.
-          if (scraperEpoch === state.scraperEpoch) {
-            state.scraperEpoch++;
-            state.scraperRunning = true;
-          }
+          state.scraperRunning = true;
           renderRunBtn();
           renderDashboard();
           toast('Scraper started', { type: 'success' });
@@ -268,7 +247,6 @@ export function render() {
           toast(res?.message || 'Scraper already running', { type: 'info' });
         }
       } catch (e) {
-        if (pageEpoch !== state.epoch) return;
         toast('Error: ' + (e.message || e), { type: 'error' });
       }
     });
@@ -317,69 +295,48 @@ export function render() {
   // Audit A12: kirim desired-state eksplisit (idempoten) dan disable
   // tombol selama request, agar klik ganda tidak membalik dua kali.
   async function toggleMaintenance(btn) {
-    const pageEpoch = state.epoch;
     const enabled = state.systemStatus?.status !== 'maintenance';
     if (btn) btn.disabled = true;
     try {
       await Api.post('/admin/maintenance', { enabled });
-      if (pageEpoch !== state.epoch) return;
       await loadSystemStatus();
     } catch (e) {
-      if (pageEpoch !== state.epoch) return;
       toast('Error: ' + (e.message || e), { type: 'error' });
     } finally {
-      if (btn && pageEpoch === state.epoch) btn.disabled = false;
+      if (btn) btn.disabled = false;
     }
   }
 
   async function toggleRegistration(btn) {
-    const pageEpoch = state.epoch;
     const enabled = !state.systemStatus?.registration_enabled;
     if (btn) btn.disabled = true;
     try {
       await Api.post('/admin/registration', { enabled });
-      if (pageEpoch !== state.epoch) return;
       await loadSystemStatus();
     } catch (e) {
-      if (pageEpoch !== state.epoch) return;
       toast('Error: ' + (e.message || e), { type: 'error' });
     } finally {
-      if (btn && pageEpoch === state.epoch) btn.disabled = false;
+      if (btn) btn.disabled = false;
     }
   }
 
   // ═══ DATA ═══════════════════════════════════════════════════
   async function loadStats() {
-    const epoch = ++state.statsEpoch;
-    const pageEpoch = state.epoch;
-    const stale = () => epoch !== state.statsEpoch || pageEpoch !== state.epoch;
     try {
       const res = await Api.get('/admin/stats');
-      if (stale()) return;
       state.stats = res;
     } catch (e) {
-      if (stale()) return;
       state.stats = null;
     }
     renderDashboard();
   }
 
   async function loadSystemStatus() {
-    const epoch = ++state.statusEpoch;
-    const pageEpoch = state.epoch;
-    const scraperEpoch = state.scraperEpoch;
-    const stale = () => epoch !== state.statusEpoch || pageEpoch !== state.epoch;
     try {
       const res = await Api.get('/admin/system-status');
-      if (stale()) return;
       state.systemStatus = res;
-      // Hanya field scraper yang kalah dari WS/Run yang lebih baru;
-      // sisa status tetap diterapkan agar halaman tidak stuck skeleton.
-      if (scraperEpoch === state.scraperEpoch) {
-        state.scraperRunning = !!res?.scraper_active;
-      }
+      state.scraperRunning = !!res?.scraper_active;
     } catch (e) {
-      if (stale()) return;
       state.systemStatus = null;
     }
     renderDashboard();
@@ -389,43 +346,33 @@ export function render() {
 
   // Cleanup
   container._cleanup = () => {
-    state.epoch++;
-    state.logsEpoch++;
-    state.statsEpoch++;
-    state.statusEpoch++;
-    state.scraperEpoch++;
-    state.logsLoading = false;
-    if (state.ws) {
-      // Lepas handler dulu: pesan yang sudah antre tidak boleh toast/render.
-      state.ws.onmessage = null;
-      state.ws.onerror = null;
-      state.ws.onclose = null;
-      state.ws.close();
-      state.ws = null;
-    }
+    state.wsGeneration = (state.wsGeneration || 0) + 1;
+    if (state.ws) state.ws.close();
+    state.ws = null;
   };
 
   // Init
   loadStats();
   loadSystemStatus();
-  const wsEpoch = state.epoch;
-  state.ws = connectWebSocket('/ws/scraper-status', {
+  const wsGeneration = (state.wsGeneration = (state.wsGeneration || 0) + 1);
+  connectWebSocket('/ws/scraper-status', {
     tag: 'AdminDashboard',
     onMessage: (data) => {
-      if (wsEpoch !== state.epoch) return;
       if (data.type === 'scraper-status') {
-        state.scraperEpoch++; // REST yang sedang jalan jadi basi untuk field ini
         state.scraperRunning = data.status === 'running';
         renderDashboard();
       } else if (data.type === 'scraper-complete') {
-        state.scraperEpoch++;
         state.scraperRunning = false;
         loadStats();
         loadSystemStatus();
         toast('Scraping complete!', { type: 'success' });
       }
     },
-  });
+  }).then((ws) => {
+    if (wsGeneration !== state.wsGeneration) { ws?.close(); return; }
+    state.ws = ws;
+  }).catch((e) => console.error(
+    '[AdminDashboard] Failed to connect WebSocket:', e));
 
   return container;
 }
