@@ -77,8 +77,12 @@ export function render() {
     const epoch = ++state.fetchEpoch;
     const pageEpoch = state.epoch;
     const period = state.period;
-    const stale = () => epoch !== state.fetchEpoch || pageEpoch !== state.epoch
-      || period !== state.period;
+    // Intent cukup diwakili fetchEpoch: ganti periode memulai loadXbrl
+    // baru yang menaikkan epoch. Membandingkan period di sini membuat
+    // jalur sukses/gagal yang menyinkronkan state.period ke periode isi
+    // (selected_period server / isi lama) menganggap dirinya stale,
+    // sehingga xbrlLoading tidak pernah mati dan kartu stuck Memuat.
+    const stale = () => epoch !== state.fetchEpoch || pageEpoch !== state.epoch;
     const wasLoading = state.loading;
     state.loading = false; // refresh penuh yang dibatalkan tidak lagi pemilik flag
     state.xbrlLoading = true;
