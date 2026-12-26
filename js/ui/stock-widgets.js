@@ -228,7 +228,7 @@ export function StockInfoCard(stock) {
       <p style="font-size:var(--text-sm);line-height:1.5;color:var(--c-text-2);">${escapeHtml(businessText)}</p>
     </div>`;
     const query = encodeURIComponent(`Apa itu saham ${stock.ticker} (${stock.companyName})?`);
-    html += `<a href="https://www.google.com/search?udm=50&aep=11&hl=id&q=${escapeHtml(query)}" target="_blank" rel="noopener" class="btn btn--secondary" style="margin-top:var(--s-3);width:100%;font-size:var(--text-sm);justify-content:center;">${icons['search']} Pelajari ${escapeHtml(stock.companyName)}</a>`;
+    html += `<a href="https://www.google.com/search?udm=50&aep=11&hl=id&q=${escapeHtml(query)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" class="btn btn--secondary" style="margin-top:var(--s-3);width:100%;font-size:var(--text-sm);justify-content:center;">${icons['search']} Pelajari ${escapeHtml(stock.companyName)}</a>`;
   }
 
   card.innerHTML = html;
