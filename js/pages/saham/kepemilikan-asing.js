@@ -13,7 +13,10 @@ import { spinnerCardHtml } from '../../ui/loading.js';
 
 /* ─── State ─── */
 const pageState = { loading: false, data: null, charts: [], loadEpoch: 0 };
-const decState = { mode: 'peak', data: null, loading: false, epoch: 0 };
+// mode = chip terpilih; dataMode = mode milik data yang sedang tampil.
+// Keduanya hanya boleh beda selama fetch mode baru jalan; fetch gagal
+// mengembalikan chip ke dataMode agar label tidak menempel ke data lain.
+const decState = { mode: 'peak', dataMode: null, data: null, loading: false, epoch: 0 };
 const typeState = { data: null };
 
 /* ─── API ─── */
@@ -45,7 +48,8 @@ async function loadPage() {
     const fs = fstruct?.data || fstruct;
     if (fs) pageState.data.structure = fs;
     const fd = fdec?.data || fdec;
-    if (fd) { decState.data = fd; decState.mode = 'peak'; }
+    if (fd) { decState.data = fd; decState.mode = 'peak'; decState.dataMode = 'peak'; }
+    else if (decState.dataMode) decState.mode = decState.dataMode;
     const ft = ftype?.data || ftype;
     if (ft) typeState.data = ft;
     pageState.loading = false;
@@ -241,7 +245,8 @@ async function loadDecomposition(mode) {
   ]);
   if (epoch !== decState.epoch || loadEpoch !== pageState.loadEpoch || !pageRootEl) return false;
   const d = r?.data || r;
-  if (d) decState.data = d;
+  if (d) { decState.data = d; decState.dataMode = mode; }
+  else if (decState.dataMode) decState.mode = decState.dataMode;
   const t = rt?.data || rt;
   if (t) typeState.data = t;
   decState.loading = false;
@@ -610,7 +615,7 @@ function cleanup() {
 export function render() {
   cleanup();
   pageState.loading = false; pageState.data = null; pageState.charts = [];
-  decState.mode = 'peak'; decState.data = null; decState.loading = false;
+  decState.mode = 'peak'; decState.dataMode = null; decState.data = null; decState.loading = false;
   typeState.data = null;
   pageRootEl = createEl('div', { class: 'kepemilikan-page', style: { maxWidth: '900px', margin: '0 auto', padding: 'var(--s-4)' } });
   pageRefs = {};
