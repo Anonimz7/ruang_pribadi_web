@@ -37,7 +37,13 @@ export function render() {
     gdriveError: '',
     historyError: '',
     ws: null,
+    epoch: 0,
+    statusEpoch: 0,
+    gdriveEpoch: 0,
+    historyEpoch: 0,
   };
+  const openModals = new Set();
+  const trackModal = (m) => { if (m) openModals.add(m); return m; };
 
   const container = createEl('div', { class: 'admin-backup' }, []);
   container.appendChild(createEl('h1', {}, ['Backup System']));
@@ -125,8 +131,10 @@ export function render() {
   }
 
   async function connectGdrive() {
+    const pageEpoch = state.epoch;
     try {
       const res = await Api.post('/admin/backup/gdrive/auth');
+      if (pageEpoch !== state.epoch) return;
       if (!res?.auth_url) { toast('Failed to get auth URL', { type: 'error' }); return; }
 
       const content = createEl('div', { style: { display: 'flex', flexDirection: 'column', gap: 'var(--s-3)' } });
@@ -149,7 +157,7 @@ export function render() {
       content.appendChild(field);
 
       const footer = createEl('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 'var(--s-2)' } });
-      const modal = createModal({ title: '🔐 Google Drive Auth', content, width: '440px' });
+      const modal = trackModal(createModal({ title: '🔐 Google Drive Auth', content, width: '440px' }));
 
       const cancelBtn = createEl('button', { type: 'button', class: 'btn btn--secondary' }, ['Cancel']);
       cancelBtn.addEventListener('click', () => modal.close());
@@ -162,11 +170,13 @@ export function render() {
         hubungkanBtn.disabled = true;
         try {
           const res = await Api.post('/admin/backup/gdrive/code', { code });
+          if (pageEpoch !== state.epoch) return;
           if (res?.success === false) throw new Error(res.message || 'request rejected');
           toast('Google Drive connected!', { type: 'success' });
           modal.close();
           loadAll();
         } catch (e) {
+          if (pageEpoch !== state.epoch) return;
           toast('Failed to connect: ' + (e.message || e), { type: 'error' });
           hubungkanBtn.disabled = false;
         }
@@ -175,6 +185,7 @@ export function render() {
       footer.append(cancelBtn, hubungkanBtn);
       content.appendChild(footer);
     } catch (e) {
+      if (pageEpoch !== state.epoch) return;
       toast('Failed to get auth URL: ' + (e.message || e), { type: 'error' });
     }
   }
@@ -184,7 +195,7 @@ export function render() {
     content.appendChild(createEl('p', { style: { fontSize: 'var(--text-sm)', color: 'var(--c-text-2)' } },
       ['Backups will no longer upload to Google Drive.']));
     const footer = createEl('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 'var(--s-2)', marginTop: 'var(--s-2)' } });
-    const modal = createModal({ title: 'Disconnect GDrive?', content, width: '380px' });
+    const modal = trackModal(createModal({ title: 'Disconnect GDrive?', content, width: '380px' }));
 
     const cancelBtn = createEl('button', { class: 'btn btn--secondary' }, ['Cancel']);
     cancelBtn.addEventListener('click', () => modal.close());
@@ -192,13 +203,16 @@ export function render() {
     putusBtn.addEventListener('click', async () => {
       if (putusBtn.disabled) return;
       putusBtn.disabled = true;
+      const pageEpoch = state.epoch;
       try {
         const res = await Api.post('/admin/backup/gdrive/disconnect');
+        if (pageEpoch !== state.epoch) return;
         if (res?.success === false) throw new Error(res.message || 'request rejected');
         toast('Google Drive disconnected', { type: 'success' });
         modal.close();
         loadAll();
       } catch (e) {
+        if (pageEpoch !== state.epoch) return;
         toast('Failed: ' + (e.message || e), { type: 'error' });
         putusBtn.disabled = false;
       }
@@ -370,7 +384,7 @@ export function render() {
     content.appendChild(createEl('p', { style: { fontSize: 'var(--text-sm)', color: 'var(--c-text-2)' } },
       [`Delete "${filename}" permanently?`]));
     const footer = createEl('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 'var(--s-2)', marginTop: 'var(--s-2)' } });
-    const modal = createModal({ title: 'Delete Backup?', content, width: '380px' });
+    const modal = trackModal(createModal({ title: 'Delete Backup?', content, width: '380px' }));
 
     const cancelBtn = createEl('button', { class: 'btn btn--secondary' }, ['Cancel']);
     cancelBtn.addEventListener('click', () => modal.close());
@@ -378,13 +392,16 @@ export function render() {
     delBtn.addEventListener('click', async () => {
       if (delBtn.disabled) return;
       delBtn.disabled = true;
+      const pageEpoch = state.epoch;
       try {
         const res = await Api.delete(`/admin/backup/${encodeURIComponent(filename)}`);
+        if (pageEpoch !== state.epoch) return;
         if (res?.success === false) throw new Error(res.message || 'request rejected');
         toast(`${filename} deleted`, { type: 'success' });
         modal.close();
         loadHistory();
       } catch (e) {
+        if (pageEpoch !== state.epoch) return;
         toast('Failed to delete: ' + (e.message || e), { type: 'error' });
         delBtn.disabled = false;
       }
@@ -399,18 +416,21 @@ export function render() {
     content.appendChild(createEl('p', { style: { fontSize: 'var(--text-sm)', color: 'var(--c-text-2)' } },
       ['This will dump the MySQL database, create a ZIP archive, and upload to Google Drive (if connected).']));
     const footer = createEl('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 'var(--s-2)', marginTop: 'var(--s-2)' } });
-    const modal = createModal({ title: 'Start Backup?', content, width: '400px' });
+    const modal = trackModal(createModal({ title: 'Start Backup?', content, width: '400px' }));
 
     const cancelBtn = createEl('button', { class: 'btn btn--secondary' }, ['Cancel']);
     cancelBtn.addEventListener('click', () => modal.close());
     const mulaiBtn = createEl('button', { class: 'btn btn--primary' }, ['Start']);
     mulaiBtn.addEventListener('click', async () => {
       if (mulaiBtn.disabled) return;
+      const pageEpoch = state.epoch;
       mulaiBtn.disabled = true;
       try {
         const res = await Api.post('/admin/backup/run');
+        if (pageEpoch !== state.epoch) return;
         if (!res?.success) throw new Error(res?.message || 'unknown');
       } catch (e) {
+        if (pageEpoch !== state.epoch) return;
         mulaiBtn.disabled = false;
         toast('Failed to start backup: ' + (e.message || e), { type: 'error' });
         return;
@@ -446,12 +466,17 @@ export function render() {
   }
 
   async function loadStatus() {
+    const epoch = ++state.statusEpoch;
+    const pageEpoch = state.epoch;
+    const stale = () => epoch !== state.statusEpoch || pageEpoch !== state.epoch;
     try {
       const res = await Api.get('/admin/backup/status');
+      if (stale()) return;
       if (!res || typeof res !== 'object') throw new Error('empty response (session may have expired)');
       applyStatus(res);
       state.statusError = '';
     } catch (e) {
+      if (stale()) return;
       state.phase = 'idle';
       state.statusError = e.message || String(e);
     }
@@ -460,13 +485,18 @@ export function render() {
   }
 
   async function loadGdrive() {
+    const epoch = ++state.gdriveEpoch;
+    const pageEpoch = state.epoch;
+    const stale = () => epoch !== state.gdriveEpoch || pageEpoch !== state.epoch;
     try {
       const res = await Api.get('/admin/backup/gdrive/info');
+      if (stale()) return;
       if (!res || typeof res !== 'object') throw new Error('empty response (session may have expired)');
       state.gdriveConnected = !!res.connected;
       state.gdriveStorage = res.storage || null;
       state.gdriveError = '';
     } catch (e) {
+      if (stale()) return;
       state.gdriveConnected = false;
       state.gdriveStorage = null;
       state.gdriveError = e.message || String(e);
@@ -475,12 +505,17 @@ export function render() {
   }
 
   async function loadHistory() {
+    const epoch = ++state.historyEpoch;
+    const pageEpoch = state.epoch;
+    const stale = () => epoch !== state.historyEpoch || pageEpoch !== state.epoch;
     try {
       const res = await Api.get('/admin/backup/history');
+      if (stale()) return;
       if (!res || !Array.isArray(res.history)) throw new Error('unexpected response (session may have expired)');
       state.history = res.history;
       state.historyError = '';
     } catch (e) {
+      if (stale()) return;
       state.history = [];
       state.historyError = e.message || String(e);
     }
@@ -494,12 +529,16 @@ export function render() {
     if (state.ws && (state.ws.readyState === WebSocket.CONNECTING || state.ws.readyState === WebSocket.OPEN)) {
       return true;
     }
+    const wsEpoch = state.epoch;
     try {
       state.ws = connectWebSocket('/ws/backup-progress', {
         tag: 'AdminBackup',
         onMessage: (data) => {
+          if (wsEpoch !== state.epoch) return;
           if (data.type !== 'backup-status') return;
+          state.statusEpoch++; // pesan WS lebih baru dari REST yang jalan
           applyStatus(data);
+          state.statusError = ''; // status WS segar menggantikan error REST
           renderBackupButton();
           renderProgress();
 
@@ -528,8 +567,19 @@ export function render() {
 
   // Cleanup
   container._cleanup = () => {
-    if (state.ws) state.ws.close();
-    state.ws = null;
+    state.epoch++;
+    state.statusEpoch++;
+    state.gdriveEpoch++;
+    state.historyEpoch++;
+    openModals.forEach((m) => { try { m.close(); } catch (_) {} });
+    openModals.clear();
+    if (state.ws) {
+      state.ws.onmessage = null;
+      state.ws.onerror = null;
+      state.ws.onclose = null;
+      state.ws.close();
+      state.ws = null;
+    }
   };
 
   // Init
