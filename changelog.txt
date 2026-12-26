@@ -1,0 +1,34 @@
+Ruang Pribadi — Changelog
+
+Versi 1.0 — 2026-12-25
+Baseline versi pertama: frontend ruang_pribadi_web dan backend
+backend_ruang_pribadi sebagaimana live di production pada tanggal ini
+(frontend 42a830f, backend 68a035d), termasuk hasil audit keamanan dan
+perbaikan fitur Batch A dan B.
+
+Keamanan
+- Bank soal NalarQuest tidak lagi bisa diunduh publik; kuis berjalan
+  dari dataset bawaan.
+- Dataset kuis tidak lagi dieksekusi sebagai kode; ekspresi dinilai
+  parser whitelist yang aman.
+- XSS ditutup menyeluruh: escaping di shell, halaman saham/admin, dan
+  halaman non-saham; SVG disanitasi; renderer PlantUML berjalan di
+  iframe sandbox dengan header keamanan khusus.
+- Konfigurasi tier/apps fail-closed: konfigurasi rusak menolak startup,
+  tier tak dikenal tidak lagi jatuh ke admin.
+- Arsip backup tidak lagi menyertakan kredensial.
+- Unduhan video diperkuat terhadap SSRF (validasi IP publik, redirect,
+  dan subresource).
+
+Fitur yang hidup lagi
+- Type-writing kedua mode (Bahasa dan Coder) berfungsi lagi, termasuk
+  highlight.js dan tema; kegagalan CDN tidak lagi permanen.
+- Math Speed tidak lagi membekukan tab pada slider soal/sesi tinggi.
+- Kartu hasil gacha dan rolling tampil lagi setelah spin.
+- Save proxy di admin tidak crash untuk semua jenis card.
+- Start Backup yang sukses tidak lagi dilaporkan gagal.
+- Save reports admin tidak terkunci selamanya; gagal memuat preferensi
+  tidak menimpa setting asli.
+- Status backup jujur: tahap yang gagal menghasilkan status "partial"
+  yang menyebut tahapnya, bukan sukses 100%. Backup lokal tanpa Google
+  Drive terhubung berakhir "partial".
