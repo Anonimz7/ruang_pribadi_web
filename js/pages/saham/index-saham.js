@@ -1173,12 +1173,19 @@ export function render() {
 
     async function loadSectorOptions() {
       const epoch = state2.subEpoch;
+      const modalEpoch = state2.modalEpoch;
+      const sector = state2.sector;
+      // Lanjut ke loadStocks hanya bila modal masih terbuka dan filter
+      // sektor belum berubah; bila sudah berubah, jalur perubahan itu
+      // yang memuat saham (hindari load di modal tertutup/duplikat).
+      const stale = () => !isAlive() || epoch !== state2.subEpoch
+        || modalEpoch !== state2.modalEpoch || sector !== state2.sector;
       try {
         const sectors = await Api.get('/idx/sectors');
-        if (!isAlive() || epoch !== state2.subEpoch) return false;
+        if (stale()) return false;
         sectorSel.innerHTML = '<option value="">All</option>' + (sectors || []).map((s) => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
         return true;
-      } catch (_) { return isAlive(); }
+      } catch (_) { return !stale(); }
     }
   }
 
