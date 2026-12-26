@@ -21,6 +21,9 @@ export function render() {
     logLines: [],
     logFile: '',
     logsLoading: false,
+    epoch: 0,
+    settingsEpoch: 0,
+    logsEpoch: 0,
   };
 
   const container = createEl('div', { class: 'admin-proxies' }, []);
@@ -118,35 +121,45 @@ export function render() {
       syncBtn.disabled = state.saving || !state.keyConfigured || syncBtn._busy;
     }
     testKeyBtn.addEventListener('click', async () => {
+      if (testKeyBtn._busy) return;
+      const pageEpoch = state.epoch;
       testKeyBtn._busy = true;
       renderButtons();
       try {
         const res = await Api.post('/admin/proxies/webshare/test');
+        if (pageEpoch !== state.epoch) return;
         state.keyTestResult = res;
         if (res?.success) toast(res.message || 'API key valid', { type: 'success' });
         else toast(res?.message || 'Test failed', { type: 'error' });
       } catch (e) {
+        if (pageEpoch !== state.epoch) return;
         state.keyTestResult = { success: false, message: e.message || String(e) };
         toast('Failed to test connection: ' + (e.message || e), { type: 'error' });
       } finally {
         testKeyBtn._busy = false;
-        renderButtons();
-        renderKeyTestResult();
+        if (pageEpoch === state.epoch) {
+          renderButtons();
+          renderKeyTestResult();
+        }
       }
     });
 
     syncBtn.addEventListener('click', async () => {
+      if (syncBtn._busy) return;
+      const pageEpoch = state.epoch;
       syncBtn._busy = true;
       renderButtons();
       try {
         const res = await Api.post('/admin/proxies/webshare/sync');
+        if (pageEpoch !== state.epoch) return;
         toast(res?.message || 'Webshare proxies synced', { type: 'success' });
         await loadProxySettings();
       } catch (e) {
+        if (pageEpoch !== state.epoch) return;
         toast('Failed to sync: ' + (e.message || e), { type: 'error' });
       } finally {
         syncBtn._busy = false;
-        renderButtons();
+        if (pageEpoch === state.epoch) renderButtons();
       }
     });
 
@@ -222,6 +235,7 @@ export function render() {
 
     saveBtn.addEventListener('click', async () => {
       if (state.saving) return;
+      const pageEpoch = state.epoch;
       state.saving = true;
       renderButtons();
       try {
@@ -234,31 +248,37 @@ export function render() {
           proxies,
           webshare_api_key: webshareKey || null,
         });
+        if (pageEpoch !== state.epoch) return;
         state.keyConfigured = !!res?.webshare_key_configured;
         if (webshareCard?._keyInput) webshareCard._keyInput.value = '';
         toast(`${res?.proxy_count ?? 0} proxies saved`, { type: 'success' });
         webshareCard?._render?.();
       } catch (e) {
+        if (pageEpoch !== state.epoch) return;
         toast('Failed to save: ' + (e.message || e), { type: 'error' });
       } finally {
         state.saving = false;
-        renderButtons();
+        if (pageEpoch === state.epoch) renderButtons();
       }
     });
 
     testBtn.addEventListener('click', async () => {
+      if (state.saving) return;
+      const pageEpoch = state.epoch;
       state.saving = true;
       renderButtons();
       try {
         const res = await Api.post('/admin/proxies/test');
+        if (pageEpoch !== state.epoch) return;
         state.testResult = res;
         renderTestResults();
         await state.loadLogs?.();
       } catch (e) {
+        if (pageEpoch !== state.epoch) return;
         toast('Failed to test proxies: ' + (e.message || e), { type: 'error' });
       } finally {
         state.saving = false;
-        renderButtons();
+        if (pageEpoch === state.epoch) renderButtons();
       }
     });
 
@@ -365,13 +385,18 @@ export function render() {
     }
 
     async function loadLogs() {
+      const epoch = ++state.logsEpoch;
+      const pageEpoch = state.epoch;
+      const stale = () => epoch !== state.logsEpoch || pageEpoch !== state.epoch;
       state.logsLoading = true;
       renderIsiLog();
       try {
         const res = await Api.get('/admin/proxies/logs', { lines: 120 });
+        if (stale()) return;
         state.logLines = Array.isArray(res?.lines) ? res.lines : [];
         state.logFile = res?.current_file || '';
       } catch (e) {
+        if (stale()) return;
         state.logLines = [];
         state.logFile = '';
       }
@@ -392,17 +417,23 @@ export function render() {
   paneLog.appendChild(logPane);
 
   async function loadProxySettings() {
+    const epoch = ++state.settingsEpoch;
+    const pageEpoch = state.epoch;
+    const stale = () => epoch !== state.settingsEpoch || pageEpoch !== state.epoch;
     container.classList.add('admin-proxies--loading');
     try {
       const res = await Api.get('/admin/proxies');
+      if (stale()) return;
       state.proxies = res?.proxies || '';
       state.keyConfigured = !!res?.webshare_key_configured;
       state.keyMasked = res?.webshare_key_masked || '';
       state.testResult = null;
       state.keyTestResult = null;
     } catch (e) {
+      if (stale()) return;
       console.error('[Proxies] Failed to load settings:', e);
     }
+    if (stale()) return;
     container.classList.remove('admin-proxies--loading');
     webshareCard._render();
     proxyCard.querySelector('textarea').value = state.proxies;
@@ -410,7 +441,13 @@ export function render() {
     proxyCard._renderResults();
   }
 
-  container._cleanup = () => {};
+  container._cleanup = () => {
+    state.epoch++;
+    state.settingsEpoch++;
+    state.logsEpoch++;
+    state.saving = false;
+    state.logsLoading = false;
+  };
 
   // Init
   loadProxySettings();
