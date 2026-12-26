@@ -148,12 +148,48 @@ const Api = {
   patch: (path, body) => _request('PATCH', path, { body }),
   delete: (path) => _request('DELETE', path),
 
-  // Special: authenticated download URL builder (like Flutter getDownloadUrl)
-  getDownloadUrl(path) {
-    const token = store.token;
-    return token
-      ? `${ApiConfig.baseUrl}${ApiConfig.prefix}${path}?token=${token}`
-      : `${ApiConfig.baseUrl}${ApiConfig.prefix}${path}`;
+async fetchTicket(purpose, resource) {
+    // Purpose 'stream' wajib resource path persis (kontrak final
+    // E2b): tiketnya reusable hanya untuk resource itu selama
+    // 60 detik demi Range/seek, hanya GET /api/video/stream/.
+    const body = resource ? { purpose, resource } : { purpose };
+    const r = await _request('POST', '/auth/ticket', { body });
+    if (!r?.ticket) {
+      // Gagal terbit tidak boleh jatuh ke URL/koneksi tanpa auth.
+      throw new ApiError('Gagal menerbitkan tiket akses', 401);
+    }
+    return r.ticket;
+  },
+
+  // URL download/stream bertiket purpose 'download'. Async:
+  // pemanggil meminta URL saat klik, bukan saat render, agar
+  // tiket 60 detik sekali pakai tidak kedaluwarsa di href.
+  async getDownloadUrl(path) {
+    const base = `${ApiConfig.baseUrl}${ApiConfig.prefix}${path}`;
+    const ticket = await Api.fetchTicket('download');
+    const sep = base.includes('?') ? '&' : '?';
+    return `${base}${sep}ticket=${encodeURIComponent(ticket)}`;
+  },
+
+  // Buka download/stream di tab baru tanpa kena popup blocker:
+  // tab kosong dibuka sinkron dalam gestur klik, lalu diarahkan
+  // sesudah tiket terbit. Kegagalan menutup tab dan melempar
+  // error agar pemanggil bisa toast.
+  async openTicketedUrl(urlPromise) {
+    const win = window.open('', '_blank');
+    try {
+      const url = await urlPromise;
+      if (!win) {
+        // Popup terblokir: jangan navigasi tab sama meninggalkan
+        // SPA; lempar agar pemanggil toast.
+        throw new ApiError(
+          'Popup terblokir browser; izinkan popup untuk download', 0);
+      }
+      win.location = url;
+    } catch (e) {
+      if (win) win.close();
+      throw e;
+    }
   },
 
   // Special: multipart form upload (admin backup/proxy upload)

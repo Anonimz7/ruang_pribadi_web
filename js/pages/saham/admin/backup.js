@@ -360,12 +360,17 @@ export function render() {
 
     // Actions
     const actions = createEl('div', { style: { display: 'flex', gap: 'var(--s-1)', flexShrink: 0 } });
-    const dlBtn = createEl('a', {
+    const dlBtn = createEl('button', {
+      type: 'button',
       class: 'btn btn--ghost btn--sm',
-      href: Api.getDownloadUrl('/admin/backup/download/' + encodeURIComponent(filename)),
       title: 'Download',
-      download: filename,
     }, []);
+    dlBtn.addEventListener('click', () => {
+      Api.openTicketedUrl(Api.getDownloadUrl(
+        '/admin/backup/download/' + encodeURIComponent(filename)))
+        .catch((e) => toast(
+          'Download gagal: ' + (e.message || e), { type: 'error' }));
+    });
     dlBtn.innerHTML = icons['download'];
     dlBtn.style.color = 'var(--c-text-2)';
     actions.appendChild(dlBtn);
@@ -526,12 +531,14 @@ export function render() {
   // Satu koneksi progres untuk halaman ini; dipanggil saat init dan
   // dipastikan lagi setelah Start Backup bila koneksi awal putus/gagal.
   function ensureBackupSocket() {
+    if (state.wsPending) return true;
     if (state.ws && (state.ws.readyState === WebSocket.CONNECTING || state.ws.readyState === WebSocket.OPEN)) {
       return true;
     }
     const wsEpoch = state.epoch;
+    state.wsPending = true;
     try {
-      state.ws = connectWebSocket('/ws/backup-progress', {
+      connectWebSocket('/ws/backup-progress', {
         tag: 'AdminBackup',
         onMessage: (data) => {
           if (wsEpoch !== state.epoch) return;
@@ -557,12 +564,19 @@ export function render() {
             }
           }
         },
-      });
+      }).then((ws) => {
+        if (wsEpoch !== state.epoch) { ws?.close(); return; }
+        state.ws = ws;
+      }).catch((e) => console.error(
+          '[AdminBackup] Failed to connect progress WebSocket:', e))
+        .finally(() => { state.wsPending = false; });
     } catch (e) {
       console.error('[AdminBackup] Failed to connect progress WebSocket:', e);
       state.ws = null;
+      state.wsPending = false;
+      return false;
     }
-    return !!state.ws;
+    return true;
   }
 
   // Cleanup

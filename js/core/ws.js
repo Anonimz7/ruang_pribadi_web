@@ -2,13 +2,15 @@
    Membangun URL dari ApiConfig + token sesi, memasang handler pesan
    JSON, dan menyamakan log gagal/error/putus. Logika per halaman
    tinggal di callback onMessage masing-masing. */
-import { store } from './state.js';
+import Api from './api.js';
 import { ApiConfig } from './api-config.js';
 
-export function connectWebSocket(path, { tag, onMessage }) {
+export async function connectWebSocket(path, { tag, onMessage }) {
   let wsUrl = ApiConfig.baseUrl.replace(/^http/, 'ws') + path;
-  const token = store.token;
-  if (token) wsUrl += '?token=' + encodeURIComponent(token);
+  // E2a: handshake memakai tiket sekali pakai purpose 'ws',
+  // bukan JWT di query URL.
+  const ticket = await Api.fetchTicket('ws');
+  wsUrl += '?ticket=' + encodeURIComponent(ticket);
 
   let ws;
   try {

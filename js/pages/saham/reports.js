@@ -35,7 +35,7 @@ function fileTypeIcon(f) {
   return isCsv ? icons['database'] : icons['file-text'];
 }
 
-function downloadUrl(path) {
+async function downloadUrl(path) {
   // Path berisi folder tanggal (mis. "2026-07-13/Original_....csv") —
   // encode per segmen biar garis miring tidak berubah jadi %2F.
   const enc = String(path).split('/').map(encodeURIComponent).join('/');
@@ -51,7 +51,7 @@ function fileRowHtml(f) {
         <div title="${name}">${name}</div>
         <div>${escapeHtml(formatSize(f))}</div>
       </div>
-      <a href="${safeUrl(downloadUrl(f.path))}" class="btn btn--secondary btn--sm" title="Download" aria-label="Download ${name}">${icons['download']}</a>
+      <button type="button" data-download="${escapeHtml(f.path)}" class="btn btn--secondary btn--sm" title="Download" aria-label="Download ${name}">${icons['download']}</button>
       ${Auth.isAdmin() ? `<button type="button" class="btn btn--ghost btn--sm" data-delete="${escapeHtml(f.path)}" title="Delete" aria-label="Delete ${name}" style="color:var(--c-danger);">${icons['trash']}</button>` : ''}
     </div>
   `;
@@ -60,6 +60,13 @@ function fileRowHtml(f) {
 function attachDeleteHandlers(root, onDelete) {
   root.querySelectorAll('[data-delete]').forEach(btn => {
     btn.addEventListener('click', () => onDelete(btn.dataset.delete));
+  });
+  root.querySelectorAll('[data-download]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      Api.openTicketedUrl(downloadUrl(btn.dataset.download))
+        .catch((e) => toast(
+          'Download gagal: ' + (e.message || e), { type: 'error' }));
+    });
   });
 }
 

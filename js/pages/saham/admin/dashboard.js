@@ -457,7 +457,7 @@ export function render() {
   loadStats();
   loadSystemStatus();
   const wsEpoch = state.epoch;
-  state.ws = connectWebSocket('/ws/scraper-status', {
+  connectWebSocket('/ws/scraper-status', {
     tag: 'AdminDashboard',
     onMessage: (data) => {
       if (wsEpoch !== state.epoch) return;
@@ -473,7 +473,11 @@ export function render() {
         toast('Scraping complete!', { type: 'success' });
       }
     },
-  });
+  }).then((ws) => {
+    if (wsEpoch !== state.epoch) { ws?.close(); return; }
+    state.ws = ws;
+  }).catch((e) => console.error(
+    '[AdminDashboard] Failed to connect WebSocket:', e));
 
   return container;
 }

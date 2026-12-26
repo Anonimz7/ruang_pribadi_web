@@ -156,9 +156,17 @@ export function render() {
             <div style="font-weight:500;font-size:var(--text-sm);">${escapeHtml(fname)}</div>
             <div style="font-size:var(--text-xs);color:var(--c-text-3);">${(f.generated_at || f.created_at) && !isNaN(new Date(f.generated_at || f.created_at)) ? new Date(f.generated_at || f.created_at).toLocaleString('en-US') : '-'}</div>
           </div>
-          <a href="${safeUrl(Api.getDownloadUrl('/reports/download/' + encodeURIComponent(fname)))}" class="btn btn--ghost btn--sm" title="Download">${icons['download']}</a>
+          <button type="button" data-download="${escapeHtml(fname)}" class="btn btn--ghost btn--sm" title="Download">${icons['download']}</button>
         `;
         body.appendChild(row);
+      });
+      body.querySelectorAll('[data-download]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          Api.openTicketedUrl(Api.getDownloadUrl(
+            '/reports/download/' + encodeURIComponent(btn.dataset.download)))
+            .catch((e) => toast(
+              'Download gagal: ' + (e.message || e), { type: 'error' }));
+        });
       });
     }
 
