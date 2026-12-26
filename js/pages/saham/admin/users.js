@@ -19,6 +19,7 @@ export function render() {
   const state = {
     users: [],
     loading: true,
+    loadError: '',
     searchTerm: '',
     searchDebounce: null,
   };
@@ -75,14 +76,17 @@ export function render() {
     try {
       const params = state.searchTerm ? { q: state.searchTerm } : undefined;
       const data = await Api.get('/admin/users', params);
-      state.users = Array.isArray(data) ? data : [];
+      if (!Array.isArray(data)) throw new Error('unexpected response (session may have expired)');
+      state.users = data;
+      state.loadError = '';
     } catch (e) {
       state.users = [];
-      toast('Failed to load users: ' + (e.message || e), { type: 'error' });
+      state.loadError = e.message || String(e);
+      toast('Failed to load users: ' + state.loadError, { type: 'error' });
+    } finally {
+      state.loading = false;
+      renderTable();
     }
-
-    state.loading = false;
-    renderTable();
   }
 
   
@@ -94,8 +98,13 @@ export function render() {
       const empty = createEl('div', { class: 'admin-users__empty' }, []);
       empty.innerHTML = `
         <div class="admin-users__empty-icon">${icons['users']}</div>
-        <p style="color:var(--c-text-2);font-size:var(--text-sm);">No users found.</p>
+        <p style="color:${state.loadError ? 'var(--c-danger)' : 'var(--c-text-2)'};font-size:var(--text-sm);">${state.loadError ? 'Failed to load users: ' + escapeHtml(state.loadError) : 'No users found.'}</p>
       `;
+      if (state.loadError) {
+        const retry = createEl('button', { type: 'button', class: 'btn btn--secondary btn--sm' }, ['Retry']);
+        retry.addEventListener('click', loadUsers);
+        empty.appendChild(retry);
+      }
       tableWrap.appendChild(empty);
       return;
     }
@@ -122,7 +131,7 @@ export function render() {
 
     const tdTier = createEl('td');
     const tierTone = { admin: 'danger', premium: 'primary', member: 'success', guest: 'neutral' }[u.tier] || 'neutral';
-    tdTier.innerHTML = `<span class="badge badge--${tierTone}">${escapeHtml(u.tier)} (${escapeHtml(u.rank ?? '?')})</span>`;
+    tdTier.innerHTML = `<span class="badge badge--${tierTone}">${escapeHtml(u.tier || 'unknown tier')} (${escapeHtml(u.rank ?? '?')})</span>`;
     tr.appendChild(tdTier);
 
     const tdLogin = createEl('td');
@@ -189,21 +198,35 @@ export function render() {
     const modal = createModal({ title: 'Create New User', content: form, width: '420px' });
     form.querySelector('#cancel').addEventListener('click', () => modal.close());
 
+    let submitting = false;
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (submitting) return;
       const fd = new FormData(form);
       const data = {
-        username: fd.get('username').trim(),
-        password: fd.get('password'),
+        username: String(fd.get('username') || '').trim(),
+        password: String(fd.get('password') || ''),
         tier: fd.get('tier'),
       };
+      // required di HTML bisa dilewati (spasi saja / submit programatik):
+      // validasi ulang sebelum request. Password TIDAK di-trim.
+      if (!data.username) { toast('Username is required', { type: 'error' }); return; }
+      if (data.password.length < 4) { toast('Password must be at least 4 characters', { type: 'error' }); return; }
+      if (!['guest', 'member', 'premium', 'admin'].includes(data.tier)) { toast('Invalid tier', { type: 'error' }); return; }
+      submitting = true;
+      const submitBtn = form.querySelector('button[type="submit"]');
+      if (submitBtn) submitBtn.disabled = true;
       try {
-        await Api.post('/admin/users', data);
+        const res = await Api.post('/admin/users', data);
+        if (res?.success === false) throw new Error(res.message || 'request rejected');
         toast(`User ${data.username} created successfully`, { type: 'success' });
         modal.close();
         loadUsers();
       } catch (err) {
         toast('Error: ' + (err.message || err), { type: 'error' });
+      } finally {
+        submitting = false;
+        if (submitBtn) submitBtn.disabled = false;
       }
     });
   }
@@ -213,13 +236,16 @@ export function render() {
     let user;
     try {
       user = await Api.get(`/admin/users/${userId}`);
+      if (!user || typeof user !== 'object') throw new Error('empty response (session may have expired)');
     } catch (e) {
       toast('Failed to load user: ' + (e.message || e), { type: 'error' });
       return;
     }
 
     const isMain = user.username === MAIN_ADMIN;
-    const tierVal = user.tier || 'guest';
+    const KNOWN_TIERS = ['guest', 'member', 'premium', 'admin'];
+    const tierKnown = KNOWN_TIERS.includes(user.tier);
+    const tierVal = tierKnown ? user.tier : '';
 
     const form = createEl('form', { style: { display: 'flex', flexDirection: 'column', gap: 'var(--s-3)' } });
     form.innerHTML = `
@@ -230,6 +256,7 @@ export function render() {
       <div class="field">
         <label class="field__label">Tier</label>
         <select class="field__select" id="edit-tier" ${isMain ? 'disabled title="Main admin tier cannot be changed"' : ''}>
+          ${tierKnown ? '' : `<option value="" selected disabled>Unknown tier: ${escapeHtml(user.tier || '(empty)')} — choose a tier to change it</option>`}
           <option value="guest" ${tierVal === 'guest' ? 'selected' : ''}>Guest (3)</option>
           <option value="member" ${tierVal === 'member' ? 'selected' : ''}>Member (2)</option>
           <option value="premium" ${tierVal === 'premium' ? 'selected' : ''}>Premium (1)</option>
@@ -250,18 +277,32 @@ export function render() {
     });
     form.querySelector('#cancel').addEventListener('click', () => modal.close());
 
+    let submitting = false;
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (submitting) return;
+      const tier = form.querySelector('#edit-tier').value;
+      if (!tierKnown && !tier) {
+        toast('Current tier is unknown — choose a tier explicitly before saving', { type: 'error' });
+        return;
+      }
+      if (tier && !KNOWN_TIERS.includes(tier)) { toast('Invalid tier', { type: 'error' }); return; }
+      submitting = true;
+      const submitBtn = form.querySelector('button[type="submit"]');
+      if (submitBtn) submitBtn.disabled = true;
       try {
-        const tier = form.querySelector('#edit-tier').value;
         if (tier !== user.tier) {
-          await Api.put(`/admin/users/${userId}/tier`, { tier });
+          const res = await Api.put(`/admin/users/${userId}/tier`, { tier });
+          if (res?.success === false) throw new Error(res.message || 'request rejected');
         }
         toast('User updated successfully', { type: 'success' });
         modal.close();
         loadUsers();
       } catch (err) {
         toast('Error: ' + (err.message || err), { type: 'error' });
+      } finally {
+        submitting = false;
+        if (submitBtn) submitBtn.disabled = false;
       }
     });
   }
@@ -280,13 +321,17 @@ export function render() {
 
     const delBtn = createEl('button', { class: 'btn btn--danger' }, ['Delete']);
     delBtn.addEventListener('click', async () => {
+      if (delBtn.disabled) return;
+      delBtn.disabled = true;
       try {
-        await Api.delete(`/admin/users/${user.id}`);
+        const res = await Api.delete(`/admin/users/${user.id}`);
+        if (res?.success === false) throw new Error(res.message || 'request rejected');
         toast(`User ${user.username} deleted successfully`, { type: 'success' });
         modal.close();
         loadUsers();
       } catch (e) {
         toast('Error: ' + (e.message || e), { type: 'error' });
+        delBtn.disabled = false;
       }
     });
 
