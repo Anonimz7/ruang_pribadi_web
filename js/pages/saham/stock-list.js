@@ -21,6 +21,10 @@ export function render() {
     sectors: [],
     primaryOptions: [],
     subOptions: [],
+    epoch: 0,       // naik tiap load & cleanup; hasil basi dibuang
+    subEpoch: 0,
+    sectorsEpoch: 0,
+    searchDebounce: null,
   };
 
   const container = createEl('div', {
@@ -47,12 +51,16 @@ export function render() {
   // ---- Functions ----
 
   async function loadSectors() {
+    const epoch = state.sectorsEpoch;
     try {
       const sectors = await Api.get('/idx/sectors');
+      if (epoch !== state.sectorsEpoch) return;
       if (!Array.isArray(sectors)) throw new Error('unexpected response');
       state.sectors = sectors;
       state.sectorsError = '';
     } catch (e) {
+      if (epoch !== state.sectorsEpoch) return;
+      console.error('[StockList] Failed to load sectors:', e);
       state.sectors = [];
       state.sectorsError = e.message || String(e);
     }
@@ -97,15 +105,14 @@ export function render() {
     const searchWrap = filters.querySelector('.search');
     const searchInput = searchWrap.querySelector('.search__input');
     const clearBtn = searchWrap.querySelector('.search__clear');
-    let debounce;
 
     // Sync state langsung per ketikan (selamat dari re-render filter),
     // reload jaringan di-debounce.
     searchInput.addEventListener('input', (e) => {
       state.searchTerm = e.target.value;
       searchWrap.classList.toggle('has-clear', state.searchTerm !== '');
-      clearTimeout(debounce);
-      debounce = setTimeout(() => {
+      clearTimeout(state.searchDebounce);
+      state.searchDebounce = setTimeout(() => {
         state.page = 1;
         loadStocks();
       }, 400);
@@ -126,7 +133,7 @@ export function render() {
       state.primary = '';
       state.subSector = '';
       state.page = 1;
-      loadSubOptions().then(loadStocks);
+      loadSubOptions().then((ok) => { if (ok) loadStocks(); });
     });
 
     const primarySel = filters.querySelector('#filter-primary');
@@ -134,7 +141,7 @@ export function render() {
       state.primary = e.target.value;
       state.subSector = '';
       state.page = 1;
-      loadSubOptions().then(loadStocks);
+      loadSubOptions().then((ok) => { if (ok) loadStocks(); });
     });
 
     const subSel = filters.querySelector('#filter-sub');
@@ -151,17 +158,22 @@ export function render() {
         state.primary = '';
         state.subSector = '';
         state.page = 1;
-        loadSubOptions().then(loadStocks);
+        loadSubOptions().then((ok) => { if (ok) loadStocks(); });
       });
     }
   }
 
   async function loadSubOptions() {
-    if (state.sector) {
+    const epoch = ++state.subEpoch;
+    const sector = state.sector;
+    const primary = state.primary;
+    if (sector) {
       try {
-        const options = await Api.get('/idx/sectors', { sector: state.sector });
+        const options = await Api.get('/idx/sectors', { sector });
+        if (epoch !== state.subEpoch) return false;
         state.primaryOptions = options || [];
       } catch (e) {
+        if (epoch !== state.subEpoch) return false;
         state.primaryOptions = [];
         toast('Failed to load sector filters: ' + (e.message || e), { type: 'error' });
       }
@@ -169,11 +181,13 @@ export function render() {
       state.primaryOptions = [];
     }
 
-    if (state.sector && state.primary) {
+    if (sector && primary) {
       try {
-        const options = await Api.get('/idx/sectors', { sector: state.sector, primary_sector: state.primary });
+        const options = await Api.get('/idx/sectors', { sector, primary_sector: primary });
+        if (epoch !== state.subEpoch) return false;
         state.subOptions = options || [];
       } catch (e) {
+        if (epoch !== state.subEpoch) return false;
         state.subOptions = [];
         toast('Failed to load sector filters: ' + (e.message || e), { type: 'error' });
       }
@@ -182,9 +196,11 @@ export function render() {
     }
 
     renderFilters();
+    return true;
   }
 
   async function loadStocks() {
+    const epoch = ++state.epoch;
     tableWrap.innerHTML = '<div class="skeleton" style="height:200px;width:100%;border-radius:6px;"></div>';
     pagination.innerHTML = '';
 
@@ -198,11 +214,13 @@ export function render() {
         sub_sector: state.subSector,
       };
       const data = await Api.get('/idx/stocks', params);
+      if (epoch !== state.epoch) return;
       if (!data || !Array.isArray(data.stocks)) throw new Error('unexpected response (session may have expired)');
       state.stocks = data.stocks;
       state.total = data.total ?? data.stocks.length;
       state.loadError = '';
     } catch (e) {
+      if (epoch !== state.epoch) return;
       state.stocks = [];
       state.total = 0;
       state.loadError = e.message || String(e);
@@ -301,17 +319,25 @@ export function render() {
     });
   }
 
-  window.stockListPrev = () => {
+  const prevFn = () => {
     if (state.page > 1) { state.page--; loadStocks(); }
   };
-  window.stockListNext = () => {
+  const nextFn = () => {
     const totalPages = Math.ceil(state.total / state.perPage);
     if (state.page < totalPages) { state.page++; loadStocks(); }
   };
+  window.stockListPrev = prevFn;
+  window.stockListNext = nextFn;
 
   container._cleanup = () => {
-    delete window.stockListPrev;
-    delete window.stockListNext;
+    state.epoch++;
+    state.subEpoch++;
+    state.sectorsEpoch++;
+    clearTimeout(state.searchDebounce);
+    // Hanya hapus global bila masih milik mount ini (mount baru bisa
+    // sudah memasang miliknya sebelum cleanup lama jalan).
+    if (window.stockListPrev === prevFn) delete window.stockListPrev;
+    if (window.stockListNext === nextFn) delete window.stockListNext;
   };
 
   // Init
