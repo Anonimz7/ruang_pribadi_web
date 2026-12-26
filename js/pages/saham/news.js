@@ -40,6 +40,8 @@ export function render() {
     singlesTotal: 0,
     singlesPage: 1,
     singlesPerPage: 50,
+    epoch: 0,
+    domainsEpoch: 0,
   };
 
   const container = createEl('div', { class: 'news-page' }, []);
@@ -171,13 +173,17 @@ export function render() {
   // ---- Functions ----
 
   async function loadDomains() {
+    const epoch = ++state.domainsEpoch;
     try {
       const data = await Api.get('/news/domains');
+      if (epoch !== state.domainsEpoch) return;
       if (!Array.isArray(data)) throw new Error('unexpected response');
       state.domains = data;
       domainFilter.innerHTML = '<option value="">All Domains</option>' +
         state.domains.map(d => `<option value="${escapeHtml(d.domain)}" ${d.domain === state.filterDomain ? 'selected' : ''}>${escapeHtml(d.domain)} (${escapeHtml(d.article_count ?? '—')})</option>`).join('');
     } catch (e) {
+      if (epoch !== state.domainsEpoch) return;
+      console.error('[News] Failed to load domains:', e);
       state.domains = [];
       domainFilter.innerHTML = '<option value="">All Domains (domain list failed to load)</option>';
       toast('Failed to load domains: ' + (e.message || e), { type: 'error' });
@@ -185,6 +191,7 @@ export function render() {
   }
 
   async function loadArticles() {
+    const epoch = ++state.epoch;
     listContainer.innerHTML = '';
     for (let i = 0; i < 5; i++) {
       const row = createEl('div', { class: 'skeleton', style: { height: '72px', borderRadius: '6px', marginBottom: '12px' } });
@@ -201,11 +208,13 @@ export function render() {
       if (state.searchTerm) params.search = state.searchTerm;
 
       const data = await Api.get('/news/articles', params);
+      if (epoch !== state.epoch) return;
       if (!data || !Array.isArray(data.articles)) throw new Error('unexpected response (session may have expired)');
       state.articles = data.articles;
       state.total = data.total ?? data.articles.length;
       state.loadError = '';
     } catch (e) {
+      if (epoch !== state.epoch) return;
       state.articles = [];
       state.total = 0;
       state.loadError = e.message || String(e);
@@ -260,6 +269,7 @@ export function render() {
   }
 
   async function loadGrouped() {
+    const epoch = ++state.epoch;
     listContainer.innerHTML = '';
     pagination.innerHTML = '';
 
@@ -277,10 +287,12 @@ export function render() {
         singles_page: 1,
         singles_per_page: state.singlesPerPage,
       });
+      if (epoch !== state.epoch) return;
       if (!data || !Array.isArray(data.groups)) throw new Error('unexpected response (session may have expired)');
       state.grouped = data;
       renderGrouped(data);
     } catch (e) {
+      if (epoch !== state.epoch) return;
       listContainer.innerHTML = `
         <div class="empty-state" style="text-align:center;padding:var(--s-8);">
           <p style="color:var(--c-danger);">Failed to load: ${escapeHtml(e.message || e)}</p>
@@ -458,6 +470,7 @@ const AVATAR_COLORS = ['#5B8DEF', '#E07B54', '#4CAF7D', '#9B6FE0', '#D9A13B', '#
   }
 
   async function loadSinglesPage(body, page) {
+    const epoch = ++state.epoch;
     state.singlesPage = page;
     body.innerHTML = '<div style="padding:var(--s-4);text-align:center;color:var(--c-text-3);font-size:var(--text-xs);">Loading...</div>';
     try {
@@ -466,12 +479,14 @@ const AVATAR_COLORS = ['#5B8DEF', '#E07B54', '#4CAF7D', '#9B6FE0', '#D9A13B', '#
         singles_page: page,
         singles_per_page: state.singlesPerPage,
       });
+      if (epoch !== state.epoch) return;
       if (!data || !Array.isArray(data.singles)) throw new Error('unexpected response');
       state.singles = data.singles;
       state.singlesTotal = data.singles_total ?? data.singles.length;
       state.singlesPerPage = data.singles_per_page || state.singlesPerPage;
       renderSinglesPage(body);
     } catch (e) {
+      if (epoch !== state.epoch) return;
       body.innerHTML = `<div style="padding:var(--s-4);text-align:center;color:var(--c-danger);font-size:var(--text-xs);">Failed to load: ${escapeHtml(e.message || e)}</div>`;
     }
   }
@@ -490,17 +505,22 @@ const AVATAR_COLORS = ['#5B8DEF', '#E07B54', '#4CAF7D', '#9B6FE0', '#D9A13B', '#
     `;
   }
 
-  window.newsPrev = () => {
+  const prevFn = () => {
     if (state.page > 1) { state.page--; loadArticles(); }
   };
-  window.newsNext = () => {
+  const nextFn = () => {
     const totalPages = Math.ceil(state.total / state.perPage);
     if (state.page < totalPages) { state.page++; loadArticles(); }
   };
+  window.newsPrev = prevFn;
+  window.newsNext = nextFn;
 
   container._cleanup = () => {
-    delete window.newsPrev;
-    delete window.newsNext;
+    state.epoch++;
+    state.domainsEpoch++;
+    clearTimeout(searchDebounce);
+    if (window.newsPrev === prevFn) delete window.newsPrev;
+    if (window.newsNext === nextFn) delete window.newsNext;
   };
 
   // Init
