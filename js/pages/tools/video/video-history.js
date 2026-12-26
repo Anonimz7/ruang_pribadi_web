@@ -53,7 +53,7 @@ const state = {
 /* Interval ping keepalive sama dengan video.js: backend Batch D (D4) menutup
    channel receive yang idle 300 detik (4408), jadi tanpa ping halaman ini
    berhenti menerima event selesai sesudah 5 menit diam. Nilai finalnya
-   mengikuti TODO(ORCA) di video.js. */
+   PENTING: 60 detik final keputusan user 2026-12-26, sama dengan video.js. */
 const WS_KEEPALIVE_INTERVAL = 60_000;
 
 /* Generasi mount: cleanup()/render() menaikkan angka ini sehingga kelanjutan

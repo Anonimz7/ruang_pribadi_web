@@ -12,9 +12,8 @@ const POLL_INTERVAL = 10_000;
 // Backend Batch D (D4) menutup channel receive WebSocket yang idle 300 detik
 // (4408) walau progress mengalir keluar, jadi klien wajib mengirim keepalive
 // berkala; isi pesan diabaikan server, cukup 'ping'.
-// TODO(ORCA): konfirmasi interval ping final (usulan 60 detik, jauh di bawah
-// batas idle 300 detik backend); selesai bila ORCA menyetujui 60 detik atau
-// menetapkan nilai lain, lalu penanda ini dihapus.
+// PENTING: interval ping 60 detik final, keputusan user 2026-12-26
+// (Batch E); jangan diubah tanpa persetujuan user.
 const WS_KEEPALIVE_INTERVAL = 60_000;
 
 /* ─── Helpers (mirrors download_model.dart) ─── */
