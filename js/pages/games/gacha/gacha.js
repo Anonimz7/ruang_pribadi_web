@@ -559,10 +559,17 @@ export function render() {
 // ═══════════════════════════════════════════════════════
 export async function destroy() {
   if (animationFrameId) cancelAnimationFrame(animationFrameId);
+  animationFrameId = null;
   spinning = false;
   if (audioPoolCtx) {
+    const ctx = audioPoolCtx;
+    // Kosongkan handle dan flag sebelum close: loadAudio pada kunjungan
+    // berikutnya harus membuat AudioContext baru, bukan memakai yang
+    // sudah ditutup (T-41).
+    audioPoolCtx = null;
+    audioReady = false;
     try {
-      await audioPoolCtx.close();
+      await ctx.close();
     } catch (e) {}
   }
 }
