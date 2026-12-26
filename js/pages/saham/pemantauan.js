@@ -54,6 +54,7 @@ export function render() {
     groups: {}, // jumlah saham per tanggal utk seluruh hasil filter (bukan per halaman)
     expanded: null, // ticker yang sedang dibuka
     error: '',
+    epoch: 0,
   };
   let debounce = null;
 
@@ -347,6 +348,7 @@ export function render() {
   // ── Data ────────────────────────────────────────────────────────────────
 
   async function muatPemantauan() {
+    const epoch = ++state.epoch;
     tableWrap.innerHTML = '<div class="skeleton" style="height:240px;width:100%;border-radius:6px;"></div>';
     pagination.innerHTML = '';
     try {
@@ -357,6 +359,7 @@ export function render() {
         limit: state.perPage,
         offset: (state.page - 1) * state.perPage,
       });
+      if (epoch !== state.epoch) return;
       if (!data || !Array.isArray(data.items)) throw new Error('unexpected response (session may have expired)');
       state.items = data.items;
       state.total = data.total ?? data.items.length;
@@ -366,6 +369,7 @@ export function render() {
       state.groups = data.groups || {};
       state.error = '';
     } catch (e) {
+      if (epoch !== state.epoch) return;
       state.items = [];
       state.total = 0;
       state.counts = { danger: null, warning: null, flagged: null, clean: null };
@@ -428,17 +432,20 @@ export function render() {
     muatPemantauan();
   });
 
-  window.pemantauanPrev = () => {
+  const prevFn = () => {
     if (state.page > 1) { state.page--; state.expanded = null; muatPemantauan(); }
   };
-  window.pemantauanNext = () => {
+  const nextFn = () => {
     const totalPages = Math.ceil(state.total / state.perPage);
     if (state.page < totalPages) { state.page++; state.expanded = null; muatPemantauan(); }
   };
+  window.pemantauanPrev = prevFn;
+  window.pemantauanNext = nextFn;
 
   container._cleanup = () => {
-    delete window.pemantauanPrev;
-    delete window.pemantauanNext;
+    state.epoch++;
+    if (window.pemantauanPrev === prevFn) delete window.pemantauanPrev;
+    if (window.pemantauanNext === nextFn) delete window.pemantauanNext;
     clearTimeout(debounce);
   };
 
