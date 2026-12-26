@@ -33,9 +33,6 @@ export function render() {
     warnings: [],      // [{stage, message}] dari backend saat partial/failed
     failedStages: [],  // [stage] tahap yang gagal
     history: [],
-    statusError: '',
-    gdriveError: '',
-    historyError: '',
     ws: null,
     epoch: 0,
     statusEpoch: 0,
@@ -84,17 +81,17 @@ export function render() {
 
     const textWrap = createEl('div', { style: { display: 'flex', flexDirection: 'column', gap: 2 } });
     textWrap.appendChild(createEl('div', {
-      style: { fontWeight: 600, color: connected ? 'var(--c-success)' : state.gdriveError ? 'var(--c-danger)' : 'var(--c-warn)' },
-    }, [connected ? 'Google Drive Connected' : state.gdriveError ? 'Google Drive status unknown' : 'Google Drive Disconnected']));
+      style: { fontWeight: 600, color: connected ? 'var(--c-success)' : 'var(--c-warn)' },
+    }, [connected ? 'Google Drive Connected' : 'Google Drive Disconnected']));
     textWrap.appendChild(createEl('p', { class: 'field__hint' },
-      [connected ? 'Backups auto-upload' : state.gdriveError ? `Failed to load: ${state.gdriveError}` : 'Click Connect to authorize']));
+      [connected ? 'Backups auto-upload' : 'Click Connect to authorize']));
     row.appendChild(textWrap);
     body.appendChild(row);
 
     // Storage progress
     const storage = state.gdriveStorage;
     if (connected && storage && storage.limit_gb > 0) {
-      const pct = storage.usage_gb == null ? 0 : Math.min(100, (storage.usage_gb / storage.limit_gb) * 100);
+      const pct = Math.min(100, ((storage.usage_gb || 0) / storage.limit_gb) * 100);
       const progress = createEl('div', {});
       progress.appendChild(createEl('div', { class: 'progress' }, [], []));
       progress.querySelector('.progress').appendChild(createEl('div', {
@@ -105,8 +102,8 @@ export function render() {
         style: { display: 'flex', justifyContent: 'space-between', fontSize: 'var(--text-xs)', color: 'var(--c-text-3)', marginTop: 'var(--s-1)' },
       });
       info.append(
-        createEl('span', {}, [`${storage.usage_gb == null ? '—' : storage.usage_gb.toFixed(1)} / ${storage.limit_gb.toFixed(1)} GB`]),
-        createEl('span', {}, [storage.remaining_mb == null ? '— MB left' : `${Math.round(storage.remaining_mb)} MB left`]),
+        createEl('span', {}, [`${(storage.usage_gb || 0).toFixed(1)} / ${storage.limit_gb.toFixed(1)} GB`]),
+        createEl('span', {}, [`${Math.round(storage.remaining_mb || 0)} MB left`]),
       );
       progress.appendChild(info);
       body.appendChild(progress);
@@ -164,21 +161,17 @@ export function render() {
 
       const hubungkanBtn = createEl('button', { type: 'button', class: 'btn btn--primary' }, ['Connect']);
       hubungkanBtn.addEventListener('click', async () => {
-        if (hubungkanBtn.disabled) return;
         const code = codeInput.value.trim();
         if (!code) { toast('Enter the authorization code', { type: 'error' }); return; }
-        hubungkanBtn.disabled = true;
         try {
-          const res = await Api.post('/admin/backup/gdrive/code', { code });
+          await Api.post('/admin/backup/gdrive/code', { code });
           if (pageEpoch !== state.epoch) return;
-          if (res?.success === false) throw new Error(res.message || 'request rejected');
           toast('Google Drive connected!', { type: 'success' });
           modal.close();
           loadAll();
         } catch (e) {
           if (pageEpoch !== state.epoch) return;
           toast('Failed to connect: ' + (e.message || e), { type: 'error' });
-          hubungkanBtn.disabled = false;
         }
       });
 
@@ -201,20 +194,16 @@ export function render() {
     cancelBtn.addEventListener('click', () => modal.close());
     const putusBtn = createEl('button', { class: 'btn btn--danger' }, ['Disconnect']);
     putusBtn.addEventListener('click', async () => {
-      if (putusBtn.disabled) return;
-      putusBtn.disabled = true;
       const pageEpoch = state.epoch;
       try {
-        const res = await Api.post('/admin/backup/gdrive/disconnect');
+        await Api.post('/admin/backup/gdrive/disconnect');
         if (pageEpoch !== state.epoch) return;
-        if (res?.success === false) throw new Error(res.message || 'request rejected');
         toast('Google Drive disconnected', { type: 'success' });
         modal.close();
         loadAll();
       } catch (e) {
         if (pageEpoch !== state.epoch) return;
         toast('Failed: ' + (e.message || e), { type: 'error' });
-        putusBtn.disabled = false;
       }
     });
     footer.append(cancelBtn, putusBtn);
@@ -236,18 +225,6 @@ export function render() {
   }
 
   function renderProgress() {
-    if (state.phase === 'idle' && state.statusError) {
-      progressCard.style.display = '';
-      progressCard.innerHTML = '';
-      const body = createEl('div', { style: { display: 'flex', gap: 'var(--s-3)', alignItems: 'center', flexWrap: 'wrap' } });
-      body.appendChild(createEl('span', { style: { color: 'var(--c-danger)', fontSize: 'var(--text-sm)' } },
-        [`Backup status unknown — failed to load: ${state.statusError}. A backup may already be running.`]));
-      const retry = createEl('button', { type: 'button', class: 'btn btn--secondary btn--sm' }, ['Retry']);
-      retry.addEventListener('click', loadStatus);
-      body.appendChild(retry);
-      progressCard.appendChild(body);
-      return;
-    }
     if (state.phase === 'idle') {
       progressCard.style.display = 'none';
       return;
@@ -317,13 +294,7 @@ export function render() {
     const body = createEl('div', { style: { display: 'flex', flexDirection: 'column', gap: 'var(--s-2)' } });
 
     if (state.history.length === 0) {
-      body.appendChild(createEl('p', { class: 'admin-backup__empty', style: state.historyError ? { color: 'var(--c-danger)' } : {} },
-        [state.historyError ? `Failed to load backup history: ${state.historyError}` : 'No backups yet']));
-      if (state.historyError) {
-        const retry = createEl('button', { type: 'button', class: 'btn btn--secondary btn--sm' }, ['Retry']);
-        retry.addEventListener('click', loadHistory);
-        body.appendChild(retry);
-      }
+      body.appendChild(createEl('p', { class: 'admin-backup__empty' }, ['No backups yet']));
     } else {
       state.history.forEach(h => body.appendChild(buildHistoryItem(h)));
     }
@@ -351,7 +322,7 @@ export function render() {
     meta.append(
       createEl('span', {}, [h.date_str || formatDate(h.timestamp)]),
       createEl('span', {}, ['•']),
-      createEl('span', {}, [h.size_mb != null ? `${h.size_mb} MB` : formatBytes(h.size_bytes)]),
+      createEl('span', {}, [h.size_mb ? `${h.size_mb} MB` : formatBytes(h.size_bytes || 0)]),
       createEl('span', {}, ['•']),
       gdriveSpan,
     );
@@ -390,20 +361,16 @@ export function render() {
     cancelBtn.addEventListener('click', () => modal.close());
     const delBtn = createEl('button', { class: 'btn btn--danger' }, ['Delete']);
     delBtn.addEventListener('click', async () => {
-      if (delBtn.disabled) return;
-      delBtn.disabled = true;
       const pageEpoch = state.epoch;
       try {
-        const res = await Api.delete(`/admin/backup/${encodeURIComponent(filename)}`);
+        await Api.delete(`/admin/backup/${encodeURIComponent(filename)}`);
         if (pageEpoch !== state.epoch) return;
-        if (res?.success === false) throw new Error(res.message || 'request rejected');
         toast(`${filename} deleted`, { type: 'success' });
         modal.close();
         loadHistory();
       } catch (e) {
         if (pageEpoch !== state.epoch) return;
         toast('Failed to delete: ' + (e.message || e), { type: 'error' });
-        delBtn.disabled = false;
       }
     });
     footer.append(cancelBtn, delBtn);
@@ -459,7 +426,7 @@ export function render() {
   // failed; partial membawa warnings [{stage, message}] + failed_stages.
   function applyStatus(data) {
     state.phase = data?.phase || 'idle';
-    state.percent = Number.isFinite(Number(data?.percent)) && data?.percent != null ? Math.min(100, Math.max(0, Number(data.percent))) : 0;
+    state.percent = data?.percent || 0;
     state.statusMessage = data?.message || '';
     state.warnings = Array.isArray(data?.warnings) ? data.warnings : [];
     state.failedStages = Array.isArray(data?.failed_stages) ? data.failed_stages : [];
@@ -472,13 +439,10 @@ export function render() {
     try {
       const res = await Api.get('/admin/backup/status');
       if (stale()) return;
-      if (!res || typeof res !== 'object') throw new Error('empty response (session may have expired)');
       applyStatus(res);
-      state.statusError = '';
     } catch (e) {
       if (stale()) return;
       state.phase = 'idle';
-      state.statusError = e.message || String(e);
     }
     renderBackupButton();
     renderProgress();
@@ -491,15 +455,12 @@ export function render() {
     try {
       const res = await Api.get('/admin/backup/gdrive/info');
       if (stale()) return;
-      if (!res || typeof res !== 'object') throw new Error('empty response (session may have expired)');
-      state.gdriveConnected = !!res.connected;
-      state.gdriveStorage = res.storage || null;
-      state.gdriveError = '';
+      state.gdriveConnected = !!res?.connected;
+      state.gdriveStorage = res?.storage || null;
     } catch (e) {
       if (stale()) return;
       state.gdriveConnected = false;
       state.gdriveStorage = null;
-      state.gdriveError = e.message || String(e);
     }
     renderGdrive();
   }
@@ -511,13 +472,10 @@ export function render() {
     try {
       const res = await Api.get('/admin/backup/history');
       if (stale()) return;
-      if (!res || !Array.isArray(res.history)) throw new Error('unexpected response (session may have expired)');
-      state.history = res.history;
-      state.historyError = '';
+      state.history = Array.isArray(res?.history) ? res.history : [];
     } catch (e) {
       if (stale()) return;
       state.history = [];
-      state.historyError = e.message || String(e);
     }
     renderHistory();
   }
@@ -538,7 +496,6 @@ export function render() {
           if (data.type !== 'backup-status') return;
           state.statusEpoch++; // pesan WS lebih baru dari REST yang jalan
           applyStatus(data);
-          state.statusError = ''; // status WS segar menggantikan error REST
           renderBackupButton();
           renderProgress();
 
