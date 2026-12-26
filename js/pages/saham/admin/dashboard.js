@@ -18,6 +18,10 @@ export function render() {
     logLines: [],
     logFile: '',
     logsLoading: false,
+    loadError: '',
+    logsError: '',
+    statsLoaded: false,
+    statusLoaded: false,
     epoch: 0,
     logsEpoch: 0,
     statsEpoch: 0,
@@ -109,8 +113,8 @@ export function render() {
       if (!state.logLines.length) {
         const empty = createEl('div', { class: 'admin-dashboard__log-empty' }, []);
         empty.innerHTML = `<div style="width:40px;height:40px;margin:0 auto var(--s-2);color:var(--c-text-3);">${icons['file-text']}</div>`;
-        empty.appendChild(createEl('p', { style: { color: 'var(--c-text-3)', fontSize: 'var(--text-sm)' } },
-          ['No logs yet. Press refresh to load.']));
+        empty.appendChild(createEl('p', { style: { color: state.logsError ? 'var(--c-danger)' : 'var(--c-text-3)', fontSize: 'var(--text-sm)' } },
+          [state.logsError ? `Failed to load logs: ${state.logsError}. Press refresh to retry.` : 'No logs yet. Press refresh to load.']));
         logBody.appendChild(empty);
         return;
       }
@@ -120,26 +124,39 @@ export function render() {
       logBody.scrollTop = logBody.scrollHeight;
     }
 
+    let logsLoadingType = null;
     async function loadLogs() {
+      // Anti dobel-load untuk tipe yang sama; ganti tipe tetap jalan dan
+      // membatalkan load lama lewat epoch (bukan terblokir guard loading).
+      if (state.logsLoading && logsLoadingType === state.logType) return;
       const epoch = ++state.logsEpoch;
       const pageEpoch = state.epoch;
       const logType = state.logType;
       const stale = () => epoch !== state.logsEpoch || pageEpoch !== state.epoch
         || logType !== state.logType;
+      logsLoadingType = logType;
       state.logsLoading = true;
+      state.logsError = '';
       renderLogContent();
       try {
         const res = await Api.get(`/admin/logs/${logType}`, { lines: 120 });
         if (stale()) return;
-        state.logLines = Array.isArray(res?.lines) ? res.lines : [];
-        state.logFile = res?.file || '';
+        if (!res || !Array.isArray(res.lines)) throw new Error('unexpected response');
+        state.logLines = res.lines;
+        state.logFile = res.file || '';
       } catch (e) {
         if (stale()) return;
         state.logLines = [];
         state.logFile = '';
+        state.logsError = e.message || String(e);
+      } finally {
+        // Load basi tidak boleh mematikan spinner/render milik load pemenang.
+        if (!stale()) {
+          state.logsLoading = false;
+          logsLoadingType = null;
+          renderLogContent();
+        }
       }
-      state.logsLoading = false;
-      renderLogContent();
     }
 
     state.loadLogs = loadLogs;
@@ -165,6 +182,16 @@ export function render() {
     const dbNews = (s.database || {}).news || {};
     const dbIdx = (s.database || {}).idx || {};
 
+    if (state.loadError && (!state.statsLoaded || !state.statusLoaded)) {
+      const box = createEl('div', { class: 'card', style: { padding: 'var(--s-6)', textAlign: 'center' } });
+      box.appendChild(createEl('p', { style: { color: 'var(--c-danger)', fontSize: 'var(--text-sm)' } },
+        [`Failed to load dashboard: ${state.loadError}`]));
+      const retry = createEl('button', { type: 'button', class: 'btn btn--secondary btn--sm' }, ['Retry']);
+      retry.addEventListener('click', () => { state.loadError = ''; loadStats(); loadSystemStatus(); renderDashboard(); });
+      box.appendChild(retry);
+      dashboardPane.appendChild(box);
+      return;
+    }
     if (!state.stats || !st) {
       // Skeleton
       dashboardPane.appendChild(createEl('div', { class: 'skeleton', style: { height: '64px', borderRadius: 'var(--radius-lg)' } }));
@@ -189,7 +216,7 @@ export function render() {
     sysGrid.append(
       kpiTileHtml('Status', maintenance ? 'MAINTENANCE' : 'ACTIVE', maintenance ? 'danger' : 'success'),
       kpiTileHtml('Registration', regEnabled ? 'ON' : 'OFF', regEnabled ? 'success' : 'warn'),
-      kpiTileHtml('DB Size', st.db_size_mb > 0 ? `${st.db_size_mb} MB` : '—', 'info'),
+      kpiTileHtml('DB Size', st.db_size_mb == null ? '—' : `${st.db_size_mb} MB`, 'info'),
     );
     dashboardPane.appendChild(sysGrid);
 
@@ -212,9 +239,9 @@ export function render() {
     dashboardPane.appendChild(sectionLabel('SERVER'));
     const serverGrid = createEl('div', { class: 'grid grid--3', style: { marginBottom: 'var(--s-6)' } });
     serverGrid.append(
-      kpiTileHtml('CPU', `${server.cpu_percent ?? 0}%`, 'info'),
-      kpiTileHtml('RAM', `${server.ram_used_gb ?? 0} / ${server.ram_total_gb ?? 0} GB`, 'primary'),
-      kpiTileHtml('Disk', `${server.disk_used_gb ?? 0} / ${server.disk_total_gb ?? 0} GB`, 'warn'),
+      kpiTileHtml('CPU', server.cpu_percent == null ? '—' : `${server.cpu_percent}%`, 'info'),
+      kpiTileHtml('RAM', `${server.ram_used_gb ?? '—'} / ${server.ram_total_gb ?? '—'} GB`, 'primary'),
+      kpiTileHtml('Disk', `${server.disk_used_gb ?? '—'} / ${server.disk_total_gb ?? '—'} GB`, 'warn'),
     );
     dashboardPane.appendChild(serverGrid);
 
@@ -222,9 +249,9 @@ export function render() {
     dashboardPane.appendChild(sectionLabel('DATABASE'));
     const dbGrid = createEl('div', { class: 'grid grid--3', style: { marginBottom: 'var(--s-6)' } });
     dbGrid.append(
-      kpiTileHtml('News', dbNews.article_count ?? 0, 'primary'),
-      kpiTileHtml('Stocks', dbIdx.stock_count ?? 0, 'success'),
-      kpiTileHtml('Trade Days', dbIdx.trade_days ?? 0, 'warn'),
+      kpiTileHtml('News', dbNews.article_count ?? '—', 'primary'),
+      kpiTileHtml('Stocks', dbIdx.stock_count ?? '—', 'success'),
+      kpiTileHtml('Trade Days', dbIdx.trade_days ?? '—', 'warn'),
     );
     dashboardPane.appendChild(dbGrid);
 
@@ -250,6 +277,9 @@ export function render() {
     };
     renderRunBtn();
     runBtn.addEventListener('click', async () => {
+      if (runBtn.disabled || state.scraperRunning) return;
+      if (!window.confirm('Run the scraper now?')) return;
+      runBtn.disabled = true;
       const pageEpoch = state.epoch;
       const scraperEpoch = state.scraperEpoch;
       try {
@@ -262,14 +292,16 @@ export function render() {
             state.scraperRunning = true;
           }
           renderRunBtn();
-          renderDashboard();
           toast('Scraper started', { type: 'success' });
+          renderDashboard();
         } else {
-          toast(res?.message || 'Scraper already running', { type: 'info' });
+          toast(res?.message || 'Scraper was not started', { type: 'error' });
+          runBtn.disabled = false;
         }
       } catch (e) {
         if (pageEpoch !== state.epoch) return;
         toast('Error: ' + (e.message || e), { type: 'error' });
+        runBtn.disabled = false;
       }
     });
     dashboardPane.appendChild(runBtn);
@@ -319,10 +351,13 @@ export function render() {
   async function toggleMaintenance(btn) {
     const pageEpoch = state.epoch;
     const enabled = state.systemStatus?.status !== 'maintenance';
+    if (btn?.disabled) return;
+    if (!window.confirm(`${enabled ? 'Enable' : 'Disable'} maintenance mode?`)) return;
     if (btn) btn.disabled = true;
     try {
-      await Api.post('/admin/maintenance', { enabled });
+      const res = await Api.post('/admin/maintenance', { enabled });
       if (pageEpoch !== state.epoch) return;
+      if (res?.success === false) throw new Error(res.message || 'request rejected');
       await loadSystemStatus();
     } catch (e) {
       if (pageEpoch !== state.epoch) return;
@@ -335,10 +370,13 @@ export function render() {
   async function toggleRegistration(btn) {
     const pageEpoch = state.epoch;
     const enabled = !state.systemStatus?.registration_enabled;
+    if (btn?.disabled) return;
+    if (!window.confirm(`${enabled ? 'Enable' : 'Disable'} registration?`)) return;
     if (btn) btn.disabled = true;
     try {
-      await Api.post('/admin/registration', { enabled });
+      const res = await Api.post('/admin/registration', { enabled });
       if (pageEpoch !== state.epoch) return;
+      if (res?.success === false) throw new Error(res.message || 'request rejected');
       await loadSystemStatus();
     } catch (e) {
       if (pageEpoch !== state.epoch) return;
@@ -356,10 +394,15 @@ export function render() {
     try {
       const res = await Api.get('/admin/stats');
       if (stale()) return;
+      if (!res) throw new Error('empty response (session may have expired)');
       state.stats = res;
+      state.statsLoaded = true;
+      if (state.statusLoaded) state.loadError = '';
     } catch (e) {
       if (stale()) return;
       state.stats = null;
+      state.statsLoaded = false;
+      state.loadError = e.message || String(e);
     }
     renderDashboard();
   }
@@ -372,15 +415,20 @@ export function render() {
     try {
       const res = await Api.get('/admin/system-status');
       if (stale()) return;
+      if (!res) throw new Error('empty response (session may have expired)');
       state.systemStatus = res;
       // Hanya field scraper yang kalah dari WS/Run yang lebih baru;
       // sisa status tetap diterapkan agar halaman tidak stuck skeleton.
       if (scraperEpoch === state.scraperEpoch) {
-        state.scraperRunning = !!res?.scraper_active;
+        state.scraperRunning = !!res.scraper_active;
       }
+      state.statusLoaded = true;
+      if (state.statsLoaded) state.loadError = '';
     } catch (e) {
       if (stale()) return;
       state.systemStatus = null;
+      state.statusLoaded = false;
+      state.loadError = e.message || String(e);
     }
     renderDashboard();
   }
