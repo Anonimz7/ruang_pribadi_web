@@ -82,6 +82,11 @@ export function render() {
     // rollback toggle yang gagal (dan sebaliknya).
     toggleEpoch: 0,
     hourEpoch: 0,
+    // PUT preferensi yang sedang jalan: GET /reports/last yang mulai
+    // selama pending bisa membawa snapshot pra-PUT, jadi field itu
+    // tidak boleh diterapkan walau epoch saat GET mulai masih sama.
+    togglePending: 0,
+    hourPending: 0,
   };
 
   function loadCollapsed() {
@@ -329,6 +334,10 @@ export function render() {
       state.sendHour = 7;
       state.hourEpoch++; // jam default ini ikut dikirim; GET basi jangan menimpanya
     }
+    // PUT ini ikut mengirim jam saat menyalakan; tandai keduanya pending.
+    const sendsHour = val && state.sendHour != null;
+    state.togglePending++;
+    if (sendsHour) state.hourPending++;
     renderLastCard();
     try {
       // Backend membaca auto_send sebagai query param (bukan body)
@@ -342,6 +351,9 @@ export function render() {
       state.autoSend = !val;
       renderLastCard();
       toast('Failed to save preferences: ' + (e.message || e), { type: 'error' });
+    } finally {
+      state.togglePending--;
+      if (sendsHour) state.hourPending--;
     }
   }
 
@@ -350,14 +362,22 @@ export function render() {
     const pageEpoch = state.epoch;
     const stale = () => epoch !== state.hourEpoch || pageEpoch !== state.epoch;
     const val = parseInt(hourEl.value, 10);
+    const prevHour = state.sendHour;
     state.sendHour = val;
+    state.hourPending++;
     try {
       await Api.put('/reports/preferences?report_send_hour=' + val);
       if (stale()) return;
       toast('Send hour: ' + String(val).padStart(2, '0') + ':00', { type: 'success' });
     } catch (e) {
       if (stale()) return;
+      // Rollback seperti toggle: UI tidak boleh menampilkan jam yang
+      // tidak tersimpan di server.
+      state.sendHour = prevHour;
+      renderLastCard();
       toast('Failed to save hour: ' + (e.message || e), { type: 'error' });
+    } finally {
+      state.hourPending--;
     }
   }
 
@@ -421,13 +441,15 @@ export function render() {
     // terakhir tetap diperbarui.
     const toggleEpoch = state.toggleEpoch;
     const hourEpoch = state.hourEpoch;
+    const togglePending = state.togglePending;
+    const hourPending = state.hourPending;
     const stale = () => epoch !== state.lastEpoch || pageEpoch !== state.epoch;
     try {
       const res = await Api.get('/reports/last');
       if (stale()) return;
       state.lastReport = res;
-      if (toggleEpoch === state.toggleEpoch) state.autoSend = res?.auto_send || false;
-      if (hourEpoch === state.hourEpoch) {
+      if (toggleEpoch === state.toggleEpoch && !togglePending) state.autoSend = res?.auto_send || false;
+      if (hourEpoch === state.hourEpoch && !hourPending) {
         state.sendHour = res?.report_send_hour != null ? res.report_send_hour : null;
       }
     } catch (e) {
