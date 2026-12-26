@@ -45,6 +45,7 @@ function getExt(filename) {
 const state = {
   records: [],
   loading: true,
+  error: null,
   ws: null,
   wsPingTimer: null,
 };
@@ -68,20 +69,28 @@ async function loadHistory() {
   try {
     const res = await Api.get('/video/history');
     if (!isCurrentMount(gen)) return; // unmount saat request berjalan
-    const data = res?.data || res || [];
-    state.records = data.map(e => ({
-      id: e.id ?? (e.file_name?.hashCode?.() || 0),
-      fileName: e.file_name,
-      filePath: e.file_path,
-      fileSize: e.file_size,
-      createdAt: e.created_at,
-    }));
+    const data = res?.data ?? res;
+    // Bentuk tak terduga adalah kegagalan muat, bukan riwayat kosong.
+    if (!Array.isArray(data)) throw new Error('Format respons riwayat tidak valid');
+    state.records = data
+      .filter(e => e && typeof e === 'object')
+      .map(e => ({
+        id: e.id ?? null,
+        fileName: e.file_name,
+        filePath: e.file_path,
+        fileSize: e.file_size,
+        createdAt: e.created_at,
+      }));
+    state.error = null;
     state.loading = false;
     renderList();
   } catch (e) {
     if (!isCurrentMount(gen)) return;
     state.loading = false;
-    toast('Failed to load history: ' + (e.message || e), 'danger');
+    // Error disimpan sebagai state agar tampil persisten + bisa
+    // dicoba lagi; records lama (bila ada) tidak dikosongkan.
+    state.error = 'Failed to load history: ' + (e.message || e);
+    toast(state.error, 'danger');
     renderList();
   }
 }
@@ -214,6 +223,19 @@ function renderList() {
     return;
   }
 
+  if (state.error && state.records.length === 0) {
+    listEl.innerHTML = `
+      <div class="empty" role="alert">
+        <div class="empty__icon">${icons.download}</div>
+        <div class="empty__title">Gagal memuat riwayat</div>
+        <div class="empty__desc">${escapeHtml(state.error)}</div>
+        <button class="btn btn--primary" id="vh-retry" type="button">Coba Lagi</button>
+      </div>
+    `;
+    on(listEl.querySelector('#vh-retry'), 'click', loadHistory);
+    return;
+  }
+
   if (state.records.length === 0) {
     listEl.innerHTML = `
       <div class="empty">
@@ -227,6 +249,17 @@ function renderList() {
   }
 
   listEl.innerHTML = '';
+  if (state.error) {
+    const banner = createEl('div', {
+      role: 'alert',
+      style: { display: 'flex', gap: 'var(--s-3)', alignItems: 'center', justifyContent: 'space-between', marginBottom: 'var(--s-3)', color: 'var(--c-danger)' },
+    });
+    banner.appendChild(createEl('span', {}, [`${state.error} Menampilkan data terakhir yang berhasil dimuat.`]));
+    const retryBtn = createEl('button', { class: 'btn btn--secondary btn--sm', type: 'button' }, ['Coba Lagi']);
+    on(retryBtn, 'click', loadHistory);
+    banner.appendChild(retryBtn);
+    listEl.appendChild(banner);
+  }
   state.records.forEach(record => {
     const ext = getExt(record.fileName);
     const size = formatBytes(record.fileSize);
@@ -312,6 +345,7 @@ export function render() {
   cleanup(); // bersihkan mount lama bila router belum memanggilnya
   state.records = [];
   state.loading = true;
+  state.error = null;
   state.ws = null;
   state.wsPingTimer = null;
 
