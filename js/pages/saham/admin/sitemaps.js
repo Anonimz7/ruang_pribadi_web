@@ -25,6 +25,8 @@ export function render() {
     newLang: 'en',
     epoch: 0,
     loadEpoch: 0,
+    // Guard bersama semua konfirmasi Delete: satu DELETE saja yang jalan.
+    deleteBusy: false,
   };
   const openModals = new Set();
   const trackModal = (m) => { if (m) openModals.add(m); return m; };
@@ -243,17 +245,41 @@ export function render() {
     cancelBtn.addEventListener('click', () => modal.close());
 
     const delBtn = createEl('button', { class: 'btn btn--danger' }, ['Delete']);
+    // Identitas stabil dari data yang ada: index API hanya dipakai bila
+    // masih menunjuk domain+URL yang sama seperti saat konfirmasi dibuka,
+    // agar daftar yang bergeser tidak menghapus sitemap lain.
+    const target = { index: s.index, domain: s.domain, url: s.url };
     delBtn.addEventListener('click', async () => {
+      if (state.deleteBusy) return;
       const pageEpoch = state.epoch;
+      const stillSame = target.index != null && state.sitemaps.some((x) =>
+        x.index === target.index && x.domain === target.domain && x.url === target.url);
+      if (!stillSame) {
+        toast('Sitemap list changed, please retry', { type: 'error' });
+        modal.close();
+        loadSitemaps();
+        return;
+      }
+      state.deleteBusy = true;
+      delBtn.disabled = true;
+      cancelBtn.disabled = true;
       try {
-        await Api.delete(`/sitemaps/${s.index}`);
+        await Api.delete(`/sitemaps/${target.index}`);
         if (pageEpoch !== state.epoch) return;
         toast('Sitemap deleted', { type: 'success' });
         modal.close();
-        loadSitemaps();
+        // Busy ditahan sampai daftar segar tiba, agar konfirmasi kedua
+        // tidak lolos cek identitas memakai daftar lama.
+        await loadSitemaps();
       } catch (e) {
         if (pageEpoch !== state.epoch) return;
         toast('Failed to delete: ' + (e.message || e), { type: 'error' });
+      } finally {
+        state.deleteBusy = false;
+        if (pageEpoch === state.epoch) {
+          delBtn.disabled = false;
+          cancelBtn.disabled = false;
+        }
       }
     });
 
@@ -265,6 +291,7 @@ export function render() {
     state.epoch++;
     state.loadEpoch++;
     state.loading = false;
+    state.deleteBusy = false;
     openModals.forEach((m) => { try { m.close(); } catch (_) {} });
     openModals.clear();
   };
