@@ -1,5 +1,5 @@
 /* core/api.js — Centralized API client (mirrors Flutter ApiClient) */
-import { store } from './state.js';
+import { store, bumpSessionGeneration, currentSessionGeneration } from './state.js';
 import { ApiConfig } from './api-config.js';
 
 const TIMEOUT = 30_000;
@@ -31,7 +31,18 @@ function _formatDetail(detail) {
   return null;
 }
 
+// E1: handler refresh didaftarkan auth.js (menghindari impor
+// sirkular api<->auth). Single-flight ada di auth.refreshToken;
+// di sini cukup panggil sekali lalu retry request sekali.
+let _tokenRefresher = null;
+export function setTokenRefresher(fn) {
+  _tokenRefresher = fn;
+}
+
+const _NO_REFRESH_PATHS = ['/auth/login', '/auth/register', '/auth/refresh'];
+
 function _triggerSessionExpired() {
+  bumpSessionGeneration();
   store.token = null;
   store.user = null;
   store.rank = 3;
@@ -52,7 +63,7 @@ async function _buildHeaders(extra = {}) {
 /**
  * Core request handler — all HTTP methods funnel through here.
  */
-async function _request(method, path, { params, body, isMultipart = false, file, fieldName = 'file' } = {}) {
+async function _request(method, path, { params, body, isMultipart = false, file, fieldName = 'file' } = {}, _retried = false) {
   const url = new URL(ApiConfig.baseUrl + ApiConfig.prefix + path);
   if (params) url.search = new URLSearchParams(params).toString();
 
@@ -71,6 +82,12 @@ async function _request(method, path, { params, body, isMultipart = false, file,
   } else if (body) {
     options.body = JSON.stringify(body);
   }
+
+  // E1: token + generasi saat request mulai. 401 dari request
+  // sesi lama tidak boleh menghapus sesi baru sesudah
+  // logout/login akun lain.
+  const requestToken = store.token;
+  const requestGeneration = currentSessionGeneration();
 
   const controller = new AbortController();
   const id = setTimeout(() => controller.abort(), TIMEOUT);
@@ -97,6 +114,26 @@ async function _request(method, path, { params, body, isMultipart = false, file,
 
   if (res.ok) return data;
   if (res.status === 401) {
+    const sameSession = requestGeneration === currentSessionGeneration()
+      && store.token === requestToken;
+    if (!sameSession) {
+      // 401 milik sesi lama; sesi sekarang bukan urusannya.
+      return null;
+    }
+    if (!_retried && requestToken && _tokenRefresher
+        && !_NO_REFRESH_PATHS.includes(path)) {
+      const newToken = await _tokenRefresher();
+      if (newToken && store.token === newToken) {
+        return _request(method, path,
+          { params, body, isMultipart, file, fieldName }, true);
+      }
+      if (currentSessionGeneration() !== requestGeneration
+          && store.token) {
+        // Sesi berganti selama refresh (login akun lain);
+        // jangan hapus sesi baru itu.
+        return null;
+      }
+    }
     _triggerSessionExpired(); // Auto-logout on expired/invalid token
     return null;
   }
