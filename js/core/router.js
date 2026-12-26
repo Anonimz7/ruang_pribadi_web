@@ -18,6 +18,15 @@ let routerStarted = false;
 // dibedakan dari echo dan navigasi pending tidak pernah dibatalkan.
 const hashEchoQueue = [];
 
+// Bentuk kanonik untuk perbandingan hash: browser meng-encode fragment
+// (spasi jadi %20), sedangkan navigate() menerima path mentah. Tanpa
+// normalisasi yang sama di kedua sisi, echo tidak dikenali, halaman
+// render ganda, dan entri basi meracuni kepala antrean. Decode aman:
+// persen rusak dibiarkan lewat encodeURI agar tetap konsisten.
+function canonicalHashPath(path) {
+  try { return decodeURIComponent(path); } catch { return encodeURI(path); }
+}
+
 /* Bersihkan halaman aktif tepat sekali. Referensi dilepas SEBELUM
    callback jalan agar cleanup yang memicu navigasi/cleanup ulang tidak
    memanggilnya dua kali; satu callback yang melempar tidak boleh
@@ -242,11 +251,12 @@ export async function navigate(path, push = true) {
       console.warn('[Router] Page render returned null or no render function');
     }
     store.currentPage = path;
-    currentFullPath = fullPath;
-    if (push && window.location.hash.slice(1) !== fullPath) {
+    currentFullPath = canonicalHashPath(fullPath);
+    if (push && canonicalHashPath(window.location.hash.slice(1)) !== currentFullPath) {
       // Tandai SEBELUM menulis: hashchange echo bisa terantre dan baru
-      // terkirim setelah navigasi berikutnya mulai.
-      hashEchoQueue.push(fullPath);
+      // terkirim setelah navigasi berikutnya mulai. Antrean menyimpan
+      // bentuk kanonik yang sama dengan yang dibandingkan di handler.
+      hashEchoQueue.push(currentFullPath);
       window.location.hash = fullPath;
     }
     window.scrollTo(0, 0);
@@ -287,8 +297,8 @@ export async function initRouter() {
       try { h = new URL(event.newURL).hash.slice(1) || '/'; } catch { /* pakai location.hash */ }
     }
     const qIdx = h.indexOf('?');
-    const normalized = normalizePath(qIdx >= 0 ? h.slice(0, qIdx) : h)
-      + (qIdx >= 0 ? h.slice(qIdx) : '');
+    const normalized = canonicalHashPath(normalizePath(qIdx >= 0 ? h.slice(0, qIdx) : h)
+      + (qIdx >= 0 ? h.slice(qIdx) : ''));
     // Echo tulisan navigate() sendiri bukan navigasi baru — tanpa penjaga
     // ini halaman dirender (dan dimuat datanya) dua kali.
     if (hashEchoQueue[0] === normalized) {
