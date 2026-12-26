@@ -20,12 +20,12 @@ const COLORS = { bullish: '#3b82f6', sideways: '#9ca3af', bearish: '#f59e0b' };
 const LABELS = { bullish: 'Bullish (up)', sideways: 'Sideways (flat)', bearish: 'Bearish (down)' };
 
 function fmtPct(v) {
-  if (v == null || v === '' || !Number.isFinite(Number(v))) return '-';
+  if (v == null || isNaN(v)) return '-';
   const n = Number(v) * 100;
   return (n > 0 ? '+' : '') + n.toFixed(1) + '%';
 }
 function fmtProb(v) {
-  if (v == null || v === '' || !Number.isFinite(Number(v))) return '-';
+  if (v == null || isNaN(v)) return '-';
   return (Number(v) * 100).toFixed(1) + '%';
 }
 
@@ -136,7 +136,7 @@ export function render() {
       c.style.borderTop = `3px solid ${COLORS[b]}`;
       const cnt = r.counts[b];
       c.appendChild(createEl('div', { style: { fontSize: 'var(--text-lg)', fontWeight: '600' } },
-        [cnt == null ? '—' : cnt === 0 ? '0 paths (no paths)' : `${cnt.toLocaleString('en-US')} paths (${fmtProb(total > 0 ? cnt / total : null)})`]));
+        [cnt ? `${cnt.toLocaleString('en-US')} paths (${fmtProb(cnt / total)})` : 'no paths']));
       c.appendChild(createEl('div', { style: { fontSize: 'var(--text-sm)', color: 'var(--c-text-2)' } },
         [`Final median: ${fmtPct(last(b))}`]));
       stats.appendChild(c);
@@ -173,18 +173,12 @@ export function render() {
 
   async function run() {
     if (state.running) return;
-    const ticker = state.ticker.trim().toUpperCase();
-    if (state.target === 'saham' && !/^[A-Z0-9.\-]{1,10}$/.test(ticker)) {
-      toast('Enter a valid ticker first', { type: 'error' });
+    if (state.target === 'saham' && !state.ticker.trim()) {
+      toast('Enter a ticker first', { type: 'error' });
       return;
     }
-    if (state.target === 'indeks' && !(Number.isInteger(Number(state.indexId)) && Number(state.indexId) > 0)) {
+    if (state.target === 'indeks' && !state.indexId) {
       toast('Choose an index first', { type: 'error' });
-      return;
-    }
-    if (!HORIZONS.some(([v]) => v === state.horizon) || !NSIMS.some(([v]) => v === state.nSims)
-        || !WINDOWS.some(([v]) => v === state.window) || !CONDITIONS.some(([v]) => v === state.condition)) {
-      toast('Choose valid simulation settings', { type: 'error' });
       return;
     }
     const pageEpoch = state.epoch;
@@ -200,13 +194,10 @@ export function render() {
         window: state.window,
         condition: state.condition,
       };
-      if (state.target === 'saham') body.ticker = ticker;
+      if (state.target === 'saham') body.ticker = state.ticker.trim();
       else body.index_id = Number(state.indexId);
       const r = await Api.post('/simulasi-iseng', body);
       if (pageEpoch !== state.epoch) return;
-      if (!r || r.success === false || !r.counts || !Array.isArray(r.points)) {
-        throw new Error(r?.message || 'empty response (session may have expired)');
-      }
       renderResult(r);
       state.hasResult = true;
     } catch (e) {
@@ -214,14 +205,12 @@ export function render() {
       resultWrap.innerHTML = '';
       resultWrap.appendChild(createEl('div', { class: 'card', style: { fontSize: 'var(--text-sm)', color: 'var(--c-danger)' } },
         [`Failed: ${e.message || e}`]));
-    } finally {
-      if (pageEpoch === state.epoch) {
-        state.running = false;
-        runBtn.textContent = 'Simulate';
-        runBtn.disabled = false;
-        againBtn.disabled = !state.hasResult;
-      }
     }
+    if (pageEpoch !== state.epoch) return;
+    state.running = false;
+    runBtn.textContent = 'Simulate';
+    runBtn.disabled = false;
+    againBtn.disabled = !state.hasResult;
   }
   runBtn.addEventListener('click', run);
   againBtn.addEventListener('click', run);
@@ -229,9 +218,8 @@ export function render() {
   (async () => {
     const pageEpoch = state.epoch;
     try {
-      const indices = await Api.get('/index-saham');
+      const indices = (await Api.get('/index-saham')) || [];
       if (pageEpoch !== state.epoch) return;
-      if (!Array.isArray(indices)) throw new Error('unexpected response (session may have expired)');
       idxSel.innerHTML = '';
       if (!indices.length) {
         idxSel.appendChild(createEl('option', { value: '' }, ['— no index yet —']));
