@@ -56,7 +56,7 @@ function StockInfoCardRemarks(stock) {
       <p style="font-size:var(--text-sm);line-height:1.5;color:var(--c-text-2);">${escapeHtml(businessText)}</p>
     </div>`;
     const query = encodeURIComponent(`What is ${stock.ticker} stock (${stock.companyName})?`);
-    html += `<a href="${safeUrl(`https://www.google.com/search?udm=50&aep=11&hl=en&q=${query}`)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" class="btn btn--secondary stocks-page__learn-btn" style="margin-top:var(--s-3);font-size:var(--text-sm);">Learn about ${escapeHtml(stock.companyName)}</a>`;
+    html += `<a href="${safeUrl(`https://www.google.com/search?udm=50&q=${query}`)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" class="btn btn--secondary stocks-page__learn-btn" style="margin-top:var(--s-3);font-size:var(--text-sm);">Learn about ${escapeHtml(stock.companyName)}</a>`;
   }
   card.innerHTML = html;
   if (hasRemarks) wireRemarksHistory(card, stock.ticker);
