@@ -23,7 +23,11 @@ export function render() {
     loading: true,
     newUrl: '',
     newLang: 'en',
+    epoch: 0,
+    loadEpoch: 0,
   };
+  const openModals = new Set();
+  const trackModal = (m) => { if (m) openModals.add(m); return m; };
 
   const container = createEl('div', { class: 'admin-sitemaps' }, []);
 
@@ -45,15 +49,22 @@ export function render() {
   container.appendChild(tableWrap);
 
   async function loadSitemaps() {
+    const epoch = ++state.loadEpoch;
+    const pageEpoch = state.epoch;
+    const stale = () => epoch !== state.loadEpoch || pageEpoch !== state.epoch;
     state.loading = true;
     renderSkeletonRows(tableWrap);
 
     try {
       const data = await Api.get('/sitemaps');
-      state.sitemaps = Array.isArray(data) ? data : [];
+      if (stale()) return;
+      const sitemaps = Array.isArray(data) ? data : [];
       const langData = await Api.get('/sitemaps/languages');
+      if (stale()) return;
+      state.sitemaps = sitemaps;
       state.langMap = langData || {};
     } catch (e) {
+      if (stale()) return;
       state.sitemaps = [];
       toast('Failed to load sitemaps: ' + (e.message || e), { type: 'error' });
     }
@@ -157,7 +168,7 @@ export function render() {
       </div>
     `;
 
-    const modal = createModal({ title: 'Add Sitemap', content: form, width: '420px' });
+    const modal = trackModal(createModal({ title: 'Add Sitemap', content: form, width: '420px' }));
     form.querySelector('#cancel').addEventListener('click', () => modal.close());
 
     form.addEventListener('submit', async (e) => {
@@ -165,12 +176,15 @@ export function render() {
       const fd = new FormData(form);
       const url = fd.get('url').trim();
       if (!url) { toast('Enter a sitemap URL', { type: 'error' }); return; }
+      const pageEpoch = state.epoch;
       try {
         await Api.post('/sitemaps', { url, language: fd.get('lang') });
+        if (pageEpoch !== state.epoch) return;
         toast('Sitemap added', { type: 'success' });
         modal.close();
         loadSitemaps();
       } catch (err) {
+        if (pageEpoch !== state.epoch) return;
         toast('Failed to add: ' + (err.message || err), { type: 'error' });
       }
     });
@@ -191,20 +205,23 @@ export function render() {
     content.appendChild(select);
 
     const footer = createEl('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 'var(--s-2)', marginTop: 'var(--s-2)' } });
-    const modal = createModal({ title: 'Change Language', content, width: '360px' });
+    const modal = trackModal(createModal({ title: 'Change Language', content, width: '360px' }));
 
     const cancelBtn = createEl('button', { class: 'btn btn--secondary', type: 'button' }, ['Cancel']);
     cancelBtn.addEventListener('click', () => modal.close());
 
     const saveBtn = createEl('button', { class: 'btn btn--primary', type: 'button' }, ['Save']);
     saveBtn.addEventListener('click', async () => {
+      const pageEpoch = state.epoch;
       try {
         const newMapping = { ...state.langMap, [domain]: select.value };
         await Api.put('/sitemaps/languages', newMapping);
+        if (pageEpoch !== state.epoch) return;
         toast('Language updated', { type: 'success' });
         modal.close();
         loadSitemaps();
       } catch (e) {
+        if (pageEpoch !== state.epoch) return;
         toast('Failed to save language: ' + (e.message || e), { type: 'error' });
       }
     });
@@ -220,19 +237,22 @@ export function render() {
       [`Delete sitemap for "${s.domain}"?`]));
 
     const footer = createEl('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 'var(--s-2)', marginTop: 'var(--s-2)' } });
-    const modal = createModal({ title: 'Delete Sitemap', content, width: '380px' });
+    const modal = trackModal(createModal({ title: 'Delete Sitemap', content, width: '380px' }));
 
     const cancelBtn = createEl('button', { class: 'btn btn--secondary' }, ['Cancel']);
     cancelBtn.addEventListener('click', () => modal.close());
 
     const delBtn = createEl('button', { class: 'btn btn--danger' }, ['Delete']);
     delBtn.addEventListener('click', async () => {
+      const pageEpoch = state.epoch;
       try {
         await Api.delete(`/sitemaps/${s.index}`);
+        if (pageEpoch !== state.epoch) return;
         toast('Sitemap deleted', { type: 'success' });
         modal.close();
         loadSitemaps();
       } catch (e) {
+        if (pageEpoch !== state.epoch) return;
         toast('Failed to delete: ' + (e.message || e), { type: 'error' });
       }
     });
@@ -241,7 +261,13 @@ export function render() {
     content.appendChild(footer);
   }
 
-  container._cleanup = () => {};
+  container._cleanup = () => {
+    state.epoch++;
+    state.loadEpoch++;
+    state.loading = false;
+    openModals.forEach((m) => { try { m.close(); } catch (_) {} });
+    openModals.clear();
+  };
 
   // Init
   loadSitemaps();
