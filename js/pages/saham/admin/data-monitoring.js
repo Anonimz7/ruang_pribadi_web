@@ -15,6 +15,9 @@ export function render() {
     page: 1,
     period: null,
     xbrlLoading: false,
+    epoch: 0,
+    loadEpoch: 0,
+    xbrlEpoch: 0,
   };
 
   const container = createEl('div', { class: 'admin-data-monitoring' }, []);
@@ -39,14 +42,22 @@ export function render() {
 
   // ── Muat data ────────────────────────────────────────────────────
   async function load() {
+    const epoch = ++state.loadEpoch;
+    const pageEpoch = state.epoch;
+    state.xbrlEpoch++; // refresh penuh membatalkan loadXbrl yang jalan
+    state.xbrlLoading = false;
+    const stale = () => epoch !== state.loadEpoch || pageEpoch !== state.epoch;
     state.loading = true;
     state.error = null;
     state.page = 1;
     state.period = null;
     renderAll();
     try {
-      state.data = await Api.get('/data-updates/monitoring');
+      const data = await Api.get('/data-updates/monitoring');
+      if (stale()) return;
+      state.data = data;
     } catch (e) {
+      if (stale()) return;
       state.data = null;
       state.error = e.message || String(e);
       toast('Gagal memuat data pemantauan', { type: 'error' });
@@ -57,17 +68,25 @@ export function render() {
 
   // Muat ulang HANYA kartu XBRL untuk periode lain (kartu lain tetap).
   async function loadXbrl() {
+    const epoch = ++state.xbrlEpoch;
+    const pageEpoch = state.epoch;
+    const period = state.period;
+    const stale = () => epoch !== state.xbrlEpoch || pageEpoch !== state.epoch
+      || period !== state.period;
     state.xbrlLoading = true;
     renderXbrl();
     try {
-      const q = state.period
-        ? `?period=${encodeURIComponent(state.period)}` : '';
+      const q = period
+        ? `?period=${encodeURIComponent(period)}` : '';
       const res = await Api.get('/data-updates/monitoring' + q);
+      if (stale()) return;
       if (state.data) state.data.xbrl = res.xbrl;
       else state.data = res;
     } catch (e) {
+      if (stale()) return;
       toast('Gagal memuat data laporan keuangan', { type: 'error' });
     }
+    if (stale()) return;
     state.xbrlLoading = false;
     renderXbrl();
   }
@@ -274,6 +293,14 @@ export function render() {
     renderCommodity();
     renderBkpm();
   }
+
+  container._cleanup = () => {
+    state.epoch++;
+    state.loadEpoch++;
+    state.xbrlEpoch++;
+    state.loading = false;
+    state.xbrlLoading = false;
+  };
 
   // Init
   load();
