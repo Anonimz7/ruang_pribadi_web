@@ -18,13 +18,35 @@ let routerStarted = false;
 // dibedakan dari echo dan navigasi pending tidak pernah dibatalkan.
 const hashEchoQueue = [];
 
-// Bentuk kanonik untuk perbandingan hash: browser meng-encode fragment
-// (spasi jadi %20), sedangkan navigate() menerima path mentah. Tanpa
-// normalisasi yang sama di kedua sisi, echo tidak dikenali, halaman
-// render ganda, dan entri basi meracuni kepala antrean. Decode aman:
-// persen rusak dibiarkan lewat encodeURI agar tetap konsisten.
+// Bentuk kanonik untuk perbandingan hash adalah serialisasi fragment
+// browser itu sendiri: spasi, kontrol, dan non-ASCII di-encode persen,
+// sedangkan urutan %XX yang sudah ada dipertahankan (hex dinormalisasi
+// kapital). Decode utuh tidak boleh dipakai: ia menyamakan q=a+b dengan
+// q=a%2Bb dan q=a%26b dengan q=a&b padahal semantik query-nya beda, dan
+// persen rusak seperti %zz membuat bentuk antrean beda dari echo browser
+// (render ganda + antrean racun). Dengan serialisasi ini navigate mentah
+// 'q=a b%zz' dan echo browser 'q=a%20b%zz' bertemu di bentuk yang sama.
 function canonicalHashPath(path) {
-  try { return decodeURIComponent(path); } catch { return encodeURI(path); }
+  let out = '';
+  for (let i = 0; i < path.length;) {
+    const ch = path[i];
+    if (ch === '%' && /^[0-9A-Fa-f]{2}$/.test(path.slice(i + 1, i + 3))) {
+      out += '%' + path.slice(i + 1, i + 3).toUpperCase();
+      i += 3;
+      continue;
+    }
+    const cp = path.codePointAt(i);
+    const s = String.fromCodePoint(cp);
+    if (cp <= 0x20 || cp > 0x7e || ch === '"' || ch === '<' || ch === '>' || ch === '`') {
+      for (const b of new TextEncoder().encode(s)) {
+        out += '%' + b.toString(16).toUpperCase().padStart(2, '0');
+      }
+    } else {
+      out += ch;
+    }
+    i += s.length;
+  }
+  return out;
 }
 
 /* Bersihkan halaman aktif tepat sekali. Referensi dilepas SEBELUM
