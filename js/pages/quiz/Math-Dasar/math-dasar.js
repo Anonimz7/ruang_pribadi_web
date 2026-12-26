@@ -15,6 +15,7 @@ const CSS = `
   .md-field select:focus, .md-field input:focus { border-color: var(--c-primary); outline: none; }
   .md-gen-btn { background: var(--c-primary-fill); color: #fff; border: none; border-radius: var(--radius); padding: 10px 14px; font-weight: 600; text-transform: uppercase; letter-spacing: 1px; cursor: pointer; align-self: end; }
   .md-gen-btn:hover { filter: brightness(1.1); transform: translateY(-1px); }
+  .md-error { background: var(--c-danger-bg, #fff1f2); color: var(--c-danger, #c81e1e); border: 1px solid var(--c-danger, #f56565); border-radius: var(--radius); padding: var(--s-3) var(--s-4); margin-bottom: var(--s-5); font-weight: 600; }
   .md-tables { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px,1fr)); gap: var(--s-5); }
   .md-table { background: var(--c-surface); border: 1px solid var(--c-border); border-radius: var(--radius); padding: var(--s-4); display: flex; flex-direction: column; gap: var(--s-3); }
   .md-table-title { text-align: center; margin: 0; padding-bottom: var(--s-2); border-bottom: 2px solid var(--c-primary); color: var(--c-primary); font-size: var(--text-base); }
@@ -41,6 +42,24 @@ const CSS = `
   .md-close-btn { background: var(--c-primary-fill); color: #fff; border: none; border-radius: var(--radius); padding: 10px 20px; cursor: pointer; font-weight: 600; }
   @media (max-width: 768px) { .md-tables { grid-template-columns: 1fr; } .md-controls { grid-template-columns: 1fr; } }
 `;
+
+const MD_MAX_VALUE = 1000;
+
+// Rentang sah: bilangan bulat 1 <= min <= max <= MD_MAX_VALUE. Di luar itu
+// soal bisa bagi-nol (min 0), NaN (kosong/min>max), atau array raksasa
+// yang membekukan tab (max sangat besar), jadi ditolak eksplisit.
+function validateMathRange(minRaw, maxRaw) {
+  const min = Number(minRaw);
+  const max = Number(maxRaw);
+  if (String(minRaw).trim() === '' || String(maxRaw).trim() === ''
+      || !Number.isInteger(min) || !Number.isInteger(max)) {
+    return { ok: false, error: 'Nilai minimum dan maksimum harus bilangan bulat yang terisi.' };
+  }
+  if (min < 1) return { ok: false, error: 'Nilai minimum harus minimal 1 (0 membuat soal pembagian bagi-nol).' };
+  if (max > MD_MAX_VALUE) return { ok: false, error: `Nilai maksimum tidak boleh lebih dari ${MD_MAX_VALUE}.` };
+  if (min > max) return { ok: false, error: 'Nilai minimum tidak boleh lebih besar dari nilai maksimum.' };
+  return { ok: true, min, max };
+}
 
 function shuffleArray(array) {
   const newArray = [...array];
@@ -80,11 +99,11 @@ export function render() {
   controls.appendChild(field('Jenis Operasi', operation));
 
   const minVal = document.createElement('input');
-  minVal.type = 'number'; minVal.id = 'md-min'; minVal.value = '1'; minVal.min = '0';
+  minVal.type = 'number'; minVal.id = 'md-min'; minVal.value = '1'; minVal.min = '1'; minVal.max = String(MD_MAX_VALUE); minVal.step = '1';
   controls.appendChild(field('Nilai Minimum', minVal));
 
   const maxVal = document.createElement('input');
-  maxVal.type = 'number'; maxVal.id = 'md-max'; maxVal.value = '10'; maxVal.min = '1';
+  maxVal.type = 'number'; maxVal.id = 'md-max'; maxVal.value = '10'; maxVal.min = '1'; maxVal.max = String(MD_MAX_VALUE); maxVal.step = '1';
   controls.appendChild(field('Nilai Maksimum', maxVal));
 
   const perTable = document.createElement('select');
@@ -109,6 +128,10 @@ export function render() {
   genWrap.appendChild(genBtn);
   controls.appendChild(genWrap);
   page.appendChild(controls);
+
+  const errorBox = createEl('div', { class: 'md-error', role: 'alert' });
+  errorBox.hidden = true;
+  page.appendChild(errorBox);
 
   // Tables container
   const tablesContainer = createEl('div', { class: 'md-tables' });
@@ -139,8 +162,22 @@ export function render() {
 
   function generateTables() {
     const op = operation.value;
-    const minValue = parseInt(minVal.value, 10);
-    const maxValue = parseInt(maxVal.value, 10);
+    const range = validateMathRange(minVal.value, maxVal.value);
+    if (!range.ok) {
+      // Jangan tampilkan tabel lama seolah sesuai pengaturan baru.
+      errorBox.textContent = range.error;
+      errorBox.hidden = false;
+      minVal.setAttribute('aria-invalid', 'true');
+      maxVal.setAttribute('aria-invalid', 'true');
+      tablesContainer.innerHTML = '';
+      return;
+    }
+    errorBox.hidden = true;
+    errorBox.textContent = '';
+    minVal.removeAttribute('aria-invalid');
+    maxVal.removeAttribute('aria-invalid');
+    const minValue = range.min;
+    const maxValue = range.max;
     const qPer = parseInt(perTable.value, 10);
     const rand = randomize.value === 'yes';
     const showA = showAns.value === 'yes';
@@ -271,7 +308,9 @@ export function render() {
   }
 
   function showResultModal(correctCount, totalQ, mistakes, tableNumber) {
-    const percentage = Math.round((correctCount / totalQ) * 100);
+    // totalQ bisa 0 (rentang lebih kecil dari soal per tabel): persen
+    // ditampilkan 0%, bukan NaN%.
+    const percentage = totalQ > 0 ? Math.round((correctCount / totalQ) * 100) : 0;
     const sym = { addition: '+', subtraction: '-', multiplication: '×', division: '÷' };
 
     resultSummary.innerHTML = `
@@ -293,6 +332,8 @@ export function render() {
         `;
         mistakesList.appendChild(item);
       });
+    } else if (totalQ === 0) {
+      mistakesList.appendChild(createEl('p', {}, ['Tidak ada soal pada tabel ini untuk divalidasi.']));
     } else {
       mistakesList.appendChild(createEl('p', {}, [createEl('span', { class: 'md-correct' }, ['Semua jawaban benar! 👍'])]));
     }

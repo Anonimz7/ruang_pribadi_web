@@ -76,6 +76,19 @@ function rgbToHex(r, g, b) {
   return '#' + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1).toUpperCase();
 }
 
+// Normalisasi ke #RRGGBB; null bila bukan hex 3/6 digit yang sah.
+// Tanpa ini #RGB yang di-assign ke input[type=color] disanitasi
+// browser menjadi #000000 (hitam diam-diam).
+function normalizeHex(value) {
+  if (typeof value !== 'string') return null;
+  let hex = value.trim().toUpperCase();
+  if (hex.charAt(0) !== '#') hex = '#' + hex;
+  if (/^#[0-9A-F]{3}$/.test(hex)) {
+    hex = '#' + hex[1] + hex[1] + hex[2] + hex[2] + hex[3] + hex[3];
+  }
+  return /^#[0-9A-F]{6}$/.test(hex) ? hex : null;
+}
+
 function hexToRgb(hex) {
   if (hex.charAt(0) !== '#') hex = '#' + hex;
   if (hex.length === 4) {
@@ -126,6 +139,9 @@ export function render() {
   baseColorHex.placeholder = '#RRGGBB';
   row1.append(baseColorPicker, baseColorHex);
   g1.appendChild(row1);
+  const baseColorError = createEl('div', { role: 'alert', style: { color: 'var(--c-danger, #c81e1e)', fontWeight: '600', fontSize: '.85em' } });
+  baseColorError.hidden = true;
+  g1.appendChild(baseColorError);
   const baseColorName = createEl('div', { class: 'cts-color-name' }, ['']);
   g1.appendChild(baseColorName);
   controls.appendChild(g1);
@@ -226,9 +242,13 @@ export function render() {
     box.style.color = getContrastTextColor(hexColor);
     addDragAndDropListeners(box);
     box.addEventListener('click', () => {
+      if (!navigator.clipboard || !navigator.clipboard.writeText) {
+        showNotification(`Copy tidak tersedia di konteks ini: ${hexColor}`);
+        return;
+      }
       navigator.clipboard.writeText(hexColor)
         .then(() => showNotification(`Copied: ${hexColor}`))
-        .catch(() => {});
+        .catch(() => showNotification(`Gagal menyalin: ${hexColor}`));
     });
     return box;
   }
@@ -283,9 +303,18 @@ export function render() {
   };
 
   const synchronizeControlsFromHex = () => {
-    let hex = baseColorHex.value.toUpperCase();
-    if (hex.charAt(0) !== '#') hex = '#' + hex;
-    if (!/^#([0-9A-F]{3}|[0-9A-F]{6})$/.test(hex)) return;
+    const hex = normalizeHex(baseColorHex.value);
+    if (!hex) {
+      // Invalid dinyatakan eksplisit; palet lama tidak diganti hitam
+      // dan tidak diklaim sesuai teks yang diketik.
+      baseColorError.textContent = 'Hex tidak valid — gunakan #RGB atau #RRGGBB.';
+      baseColorError.hidden = false;
+      baseColorHex.setAttribute('aria-invalid', 'true');
+      return;
+    }
+    baseColorError.hidden = true;
+    baseColorError.textContent = '';
+    baseColorHex.removeAttribute('aria-invalid');
     baseColorPicker.value = hex;
     baseColorHex.value = hex;
     const [r, g, b] = hexToRgb(hex);

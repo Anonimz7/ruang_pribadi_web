@@ -71,6 +71,7 @@ export function render() {
   let rawData = [];
   let shuffledData = [];
   let currentCardIndex = 0;
+  let loadSeq = 0; // token urutan: hasil load lama tidak menimpa yang baru
   let isReversed = false;
   let globalDataList = DATA_LIST;
 
@@ -156,8 +157,12 @@ export function render() {
   dataTableContainer.appendChild(closeTableBtn);
   page.appendChild(dataTableContainer);
 
-  messageDiv = createEl('div', { class: 'bk-message' });
+  messageDiv = createEl('div', { class: 'bk-message', role: 'alert' });
   page.appendChild(messageDiv);
+  const retryBtn = createEl('button', { class: 'bk-btn bk-btn-green', type: 'button' }, ['🔁 Coba Lagi']);
+  retryBtn.hidden = true;
+  retryBtn.addEventListener('click', () => processCSV());
+  page.appendChild(retryBtn);
 
   // Progress bar
   const progressWrap = createEl('div', { class: 'bk-progress-wrap' });
@@ -189,6 +194,25 @@ export function render() {
   page.appendChild(flashcard);
 
   // === FUNCTIONS ===
+  // Gagal/kosong: state lama dibersihkan agar tabel/kartu lama tidak
+  // tampil seolah hasil load terakhir.
+  function clearLoadedState() {
+    rawData = [];
+    shuffledData = [];
+    currentCardIndex = 0;
+    cardCounter.textContent = '0';
+    totalCards.textContent = '0';
+    progressBar.style.width = '0%';
+    dataTableContainer.style.display = 'none';
+    flashcard.style.display = 'none';
+  }
+
+  function showLoadError(message, canRetry) {
+    clearLoadedState();
+    messageDiv.textContent = message;
+    retryBtn.hidden = !canRetry;
+  }
+
   function filterDataList() {
     const search = searchInput.value.toLowerCase();
     dataSelect.innerHTML = '<option value="">-- Pilih Set Data Tersimpan --</option>';
@@ -234,17 +258,23 @@ export function render() {
     }
   }
 
+  let lastDisplayedIndex = -1;
+  let prevDisplayedIndex = -1;
   function updateProgress() {
     const total = shuffledData.length;
     const percentage = total ? (currentCardIndex / total) * 100 : 0;
     progressBar.style.width = percentage.toFixed(2) + '%';
-    if (currentCardIndex === 0 && total > 0) {
+    const wrapped = currentCardIndex === 0 && total > 0
+      && prevDisplayedIndex === total - 1;
+    if (wrapped) {
       messageDiv.textContent = shuffleMode.checked
-        ? '🎉 Sesi belajar selesai! File diacak ulang dan diulang dari awal.'
+        ? '🎉 Sesi belajar selesai! Diulang dari awal.'
         : '🎉 Sesi belajar selesai! File diulang dari awal (sequential).';
     } else if (currentCardIndex !== 0) {
       messageDiv.textContent = '';
     }
+    // Load pertama (index 0, belum pernah tampil): pesan sukses load
+    // dipertahankan, bukan ditimpa klaim sesi selesai.
   }
 
   function displayDataTableContent() {
@@ -278,10 +308,10 @@ export function render() {
   }
 
   function handleCSVText(text) {
+    retryBtn.hidden = true;
     let lines = text.trim().split('\n').filter((line) => line.trim() !== '');
     if (lines.length === 0) {
-      messageDiv.textContent = '❗ Data CSV kosong.';
-      flashcard.style.display = 'none';
+      showLoadError('❗ Data CSV kosong.', false);
       return;
     }
     const firstLine = lines[0];
@@ -297,16 +327,14 @@ export function render() {
     const rangeInputVal = rangeInput.value.trim();
     let rowStart = 1, rowEnd = Infinity;
     if (rangeInputVal) {
-      const parts = rangeInputVal.split('-');
-      if (parts.length === 2 && !isNaN(parseInt(parts[0])) && !isNaN(parseInt(parts[1]))) {
-        rowStart = Math.max(1, parseInt(parts[0]));
-        rowEnd = parseInt(parts[1]);
-        if (rowStart > rowEnd) [rowStart, rowEnd] = [rowEnd, rowStart];
-        tempRawData = tempRawData.slice(rowStart - 1, rowEnd);
-      } else if (parts.length === 1 && !isNaN(parseInt(parts[0]))) {
-        rowStart = Math.max(1, parseInt(parts[0]));
-        tempRawData = tempRawData.slice(rowStart - 1, Infinity);
+      const m = /^(\d+)(?:\s*-\s*(\d+))?$/.exec(rangeInputVal);
+      if (!m || Number(m[1]) < 1 || (m[2] !== undefined && Number(m[2]) < Number(m[1]))) {
+        showLoadError('❗ Rentang baris tidak valid — gunakan format seperti 1-20 dengan awal ≤ akhir.', false);
+        return;
       }
+      rowStart = Number(m[1]);
+      rowEnd = m[2] === undefined ? Infinity : Number(m[2]);
+      tempRawData = tempRawData.slice(rowStart - 1, rowEnd);
     }
 
     rawData = tempRawData.filter((item) => item[0] !== '' && item[1] !== '');
@@ -314,7 +342,8 @@ export function render() {
     const filterTextRaw = filterInput.value.trim().toLowerCase();
     const filters = filterTextRaw ? filterTextRaw.split(',').map((f) => f.trim()).filter((f) => f.length > 0) : [];
 
-    let filteredData = rawData;
+    // Salin: shuffle tidak boleh mengacak rawData (preview tabel).
+    let filteredData = rawData.slice();
     if (filters.length > 0) {
       filteredData = rawData.filter((item) => {
         const itemText = (item[0] + ' ' + item[1]).toLowerCase();
@@ -327,12 +356,13 @@ export function render() {
     currentCardIndex = 0;
 
     if (shuffledData.length === 0) {
-      messageDiv.textContent = filters.length > 0
-        ? '❗ Data kosong atau tidak ada yang cocok dengan filter.'
-        : '❗ Data CSV kosong atau rentang baris tidak valid.';
-      flashcard.style.display = 'none';
+      showLoadError(filters.length > 0
+        ? '❗ Tidak ada data yang cocok dengan filter.'
+        : '❗ Data CSV tidak punya baris valid pada rentang tersebut.', false);
       return;
     }
+    lastDisplayedIndex = -1;
+    prevDisplayedIndex = -1;
 
     totalCards.textContent = shuffledData.length;
     flashcard.style.display = 'block';
@@ -344,22 +374,34 @@ export function render() {
 
   function processCSV() {
     const url = urlInput.value.trim();
+    const seq = ++loadSeq;
     messageDiv.textContent = '';
+    retryBtn.hidden = true;
     dataTableContainer.style.display = 'none';
     displayFileName();
 
     if (url) {
+      let parsed;
+      try { parsed = new URL(url); } catch { parsed = null; }
+      if (!parsed || (parsed.protocol !== 'https:' && parsed.protocol !== 'http:')) {
+        showLoadError('❗ URL tidak valid — gunakan URL http/https CSV publik.', false);
+        return;
+      }
       messageDiv.textContent = '⏳ Memuat data dari URL...';
-      fetch(url)
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 15000);
+      fetch(parsed.href, { signal: ctl.signal, credentials: 'omit' })
         .then((response) => {
           if (!response.ok) throw new Error(`Gagal memuat: ${response.statusText} (${response.status})`);
           return response.text();
         })
-        .then((text) => handleCSVText(text))
+        .then((text) => { if (seq === loadSeq) handleCSVText(text); })
         .catch((error) => {
-          messageDiv.textContent = `❌ Error memuat URL: ${error.message}. Pastikan URL publik dan CORS diizinkan.`;
-          flashcard.style.display = 'none';
-        });
+          if (seq !== loadSeq) return;
+          const sebab = error.name === 'AbortError' ? 'waktu muat habis (15 detik)' : error.message;
+          showLoadError(`❌ Error memuat URL: ${sebab}. Pastikan URL publik dan CORS diizinkan.`, true);
+        })
+        .finally(() => clearTimeout(timer));
       return;
     }
 
@@ -369,8 +411,8 @@ export function render() {
       return;
     }
     const reader = new FileReader();
-    reader.onload = (e) => handleCSVText(e.target.result);
-    reader.onerror = () => { messageDiv.textContent = '❌ Error saat membaca file.'; };
+    reader.onload = (e) => { if (seq === loadSeq) handleCSVText(e.target.result); };
+    reader.onerror = () => { if (seq === loadSeq) showLoadError('❌ Error saat membaca file.', true); };
     reader.readAsText(file);
   }
 
@@ -391,6 +433,8 @@ export function render() {
       toggleBtn.textContent = 'Tampilkan Jawaban';
     }
     cardCounter.textContent = currentCardIndex + 1;
+    prevDisplayedIndex = lastDisplayedIndex;
+    lastDisplayedIndex = currentCardIndex;
   }
 
   function toggleCard() {

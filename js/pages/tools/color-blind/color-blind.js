@@ -770,6 +770,7 @@ const BODY = `</head>
                         <div class="color-text-input">
                              <label for="color1_text">Hex atau Nama Warna:</label>
                              <input type="text" id="color1_text" placeholder="#RRGGBB, red, blue etc.">
+                             <p id="color1_text_error" role="alert" hidden style="color:var(--c-danger,#c81e1e);font-weight:600;margin:4px 0 0;"></p>
                         </div>
                     </div>
                 </div>
@@ -795,6 +796,7 @@ const BODY = `</head>
                         <div class="color-text-input">
                              <label for="color2_text">Hex atau Nama Warna:</label>
                              <input type="text" id="color2_text" placeholder="#RRGGBB, red, blue etc.">
+                             <p id="color2_text_error" role="alert" hidden style="color:var(--c-danger,#c81e1e);font-weight:600;margin:4px 0 0;"></p>
                         </div>
                     </div>
                 </div>
@@ -820,6 +822,7 @@ const BODY = `</head>
                         <div class="color-text-input">
                              <label for="color3_text">Hex atau Nama Warna:</label>
                              <input type="text" id="color3_text" placeholder="#RRGGBB, red, blue etc.">
+                             <p id="color3_text_error" role="alert" hidden style="color:var(--c-danger,#c81e1e);font-weight:600;margin:4px 0 0;"></p>
                         </div>
                     </div>
                 </div>
@@ -845,6 +848,7 @@ const BODY = `</head>
                         <div class="color-text-input">
                              <label for="color4_text">Hex atau Nama Warna:</label>
                              <input type="text" id="color4_text" placeholder="#RRGGBB, red, blue etc.">
+                             <p id="color4_text_error" role="alert" hidden style="color:var(--c-danger,#c81e1e);font-weight:600;margin:4px 0 0;"></p>
                         </div>
                     </div>
                 </div>
@@ -954,8 +958,13 @@ function initColorBlind(page) {
     let cmyk = { c: 0, m: 0, y: 0, k: 0 };
     let usedInputType = 'number';
 
+    const textEl = page.querySelector(`#color${colorNumber}_text`);
+    const textErrorEl = page.querySelector(`#color${colorNumber}_text_error`);
+    let invalidText = false;
     if (textInput) {
-      if (htmlColorNames[textInput]) {
+      // hasOwn: 'constructor'/'toString' bukan nama warna dan tidak
+      // boleh mewarisi Object.prototype (sebelumnya crash di hexToRgb).
+      if (Object.hasOwn(htmlColorNames, textInput)) {
         rgb = hexToRgb(htmlColorNames[textInput]);
         usedInputType = 'name';
         cmyk = rgbToCmyk(rgb.r, rgb.g, rgb.b);
@@ -964,13 +973,28 @@ function initColorBlind(page) {
         if (parsed) {
           rgb = parsed; usedInputType = 'hex';
           cmyk = rgbToCmyk(rgb.r, rgb.g, rgb.b);
-        } else { rgb = null; usedInputType = 'invalid-text'; }
+        } else { rgb = null; invalidText = true; }
       } else {
-        rgb = null;
+        rgb = null; invalidText = true;
       }
     }
+    if (textErrorEl) {
+      textErrorEl.hidden = !invalidText;
+      textErrorEl.textContent = invalidText
+        ? 'Input tidak dikenal — gunakan #RRGGBB/#RGB atau nama warna HTML.'
+        : '';
+    }
+    if (textEl) {
+      if (invalidText) textEl.setAttribute('aria-invalid', 'true');
+      else textEl.removeAttribute('aria-invalid');
+    }
+    if (invalidText) {
+      // Teks terisi berarti input angka diabaikan (sesuai petunjuk
+      // halaman); invalid tidak diam-diam diganti hitam/angka.
+      return { rgb: null, cmyk: null, usedInputType: 'invalid-text' };
+    }
 
-    if (usedInputType === 'number' || usedInputType === 'invalid-text' || !rgb) {
+    if (usedInputType === 'number' || !rgb) {
       const mode = page.querySelector(`input[name="color${colorNumber}_mode"]:checked`).value;
       if (mode === 'rgb') {
         const r = parseInt(page.querySelector(`#color${colorNumber}_r`).value) || 0;
@@ -998,11 +1022,23 @@ function initColorBlind(page) {
   function mixColors() {
     const numColorsToMix = parseInt(page.querySelector('#numColorsSelect').value);
     let totalR = 0, totalG = 0, totalB = 0;
+    let hasInvalid = false;
     for (let i = 1; i <= numColorsToMix; i++) {
       const color = getColorValues(i);
       if (color.rgb) {
         totalR += color.rgb.r; totalG += color.rgb.g; totalB += color.rgb.b;
+      } else {
+        hasInvalid = true;
       }
+    }
+    if (hasInvalid) {
+      page.querySelector('#mixedColorBox').style.backgroundColor = 'transparent';
+      page.querySelector('#mixedColorHex').textContent = 'Hex: -';
+      page.querySelector('#mixedColorRgb').textContent = 'RGB: -';
+      page.querySelector('#mixedColorCmyk').textContent = 'CMYK: -';
+      const invalidNameEl = page.querySelector('#mixedColorName');
+      if (invalidNameEl) invalidNameEl.textContent = 'Nama: - (perbaiki input yang tidak valid)';
+      return;
     }
     const divisor = numColorsToMix > 0 ? numColorsToMix : 1;
     const mixedR = Math.round(totalR / divisor);
