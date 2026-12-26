@@ -55,11 +55,14 @@ function fileRowHtml(f) {
   `;
 }
 
-function attachDeleteHandlers(root) {
+function attachDeleteHandlers(root, onDelete) {
   root.querySelectorAll('[data-delete]').forEach(btn => {
-    btn.addEventListener('click', () => deleteReportFile(btn.dataset.delete));
+    btn.addEventListener('click', () => onDelete(btn.dataset.delete));
   });
 }
+
+// destroy() modul (kontrak router lama) meneruskan ke cleanup mount aktif.
+let activeCleanup = null;
 
 export function render() {
   const state = {
@@ -72,6 +75,10 @@ export function render() {
     generating: false,
     sinceHours: 24,
     collapsed: loadCollapsed(),
+    epoch: 0,
+    lastEpoch: 0,
+    filesEpoch: 0,
+    prefEpoch: 0,
   };
 
   function loadCollapsed() {
@@ -257,7 +264,7 @@ export function render() {
       });
     }
     resultCard.appendChild(body);
-    attachDeleteHandlers(body);
+    attachDeleteHandlers(body, deleteReportFile);
   }
 
   // ── Riwayat manual (dikelompokkan per tanggal) ──
@@ -281,7 +288,7 @@ export function render() {
       });
     }
     renderCardHead(historyCard, 'Previous Reports (Manual)', body, 'history', icons['file-text']);
-    attachDeleteHandlers(body);
+    attachDeleteHandlers(body, deleteReportFile);
   }
 
   // ── Riwayat auto-send ──
@@ -305,11 +312,14 @@ export function render() {
       });
     }
     renderCardHead(autoCard, 'Auto-send reports', body, 'auto', icons['refresh']);
-    attachDeleteHandlers(body);
+    attachDeleteHandlers(body, deleteReportFile);
   }
 
   // ── Actions ──
   async function toggleAutoSend() {
+    const epoch = ++state.prefEpoch;
+    const pageEpoch = state.epoch;
+    const stale = () => epoch !== state.prefEpoch || pageEpoch !== state.epoch;
     const val = !state.autoSend;
     state.autoSend = val;
     if (val && state.sendHour == null) state.sendHour = 7;
@@ -319,8 +329,10 @@ export function render() {
       let url = '/reports/preferences?auto_send=' + val;
       if (val && state.sendHour != null) url += '&report_send_hour=' + state.sendHour;
       await Api.put(url);
+      if (stale()) return;
       toast(val ? 'Auto-send enabled' : 'Auto-send disabled', { type: 'success' });
     } catch (e) {
+      if (stale()) return;
       state.autoSend = !val;
       renderLastCard();
       toast('Failed to save preferences: ' + (e.message || e), { type: 'error' });
@@ -328,24 +340,31 @@ export function render() {
   }
 
   async function saveSendHour(hourEl) {
+    const epoch = ++state.prefEpoch;
+    const pageEpoch = state.epoch;
+    const stale = () => epoch !== state.prefEpoch || pageEpoch !== state.epoch;
     const val = parseInt(hourEl.value, 10);
     state.sendHour = val;
     try {
       await Api.put('/reports/preferences?report_send_hour=' + val);
+      if (stale()) return;
       toast('Send hour: ' + String(val).padStart(2, '0') + ':00', { type: 'success' });
     } catch (e) {
+      if (stale()) return;
       toast('Failed to save hour: ' + (e.message || e), { type: 'error' });
     }
   }
 
   async function generateReport() {
     if (state.generating) return;
+    const pageEpoch = state.epoch;
     state.generating = true;
     renderGenerateCard();
 
     try {
       // since_hours juga query param di backend; body dikirim untuk parity Flutter
       const res = await Api.post('/reports/generate?since_hours=' + state.sinceHours, { since_hours: state.sinceHours });
+      if (pageEpoch !== state.epoch) return;
       if (res?.success) {
         const cats = res.reports || [];
         const fileCount = cats.reduce((n, c) => n + ((c.files || []).length), 0);
@@ -358,18 +377,23 @@ export function render() {
         toast('Failed to generate report', { type: 'error' });
       }
     } catch (err) {
+      if (pageEpoch !== state.epoch) return;
       toast('Error: ' + (err.message || err), { type: 'error' });
     } finally {
-      state.generating = false;
-      renderGenerateCard();
+      if (pageEpoch === state.epoch) {
+        state.generating = false;
+        renderGenerateCard();
+      }
     }
   }
 
   async function deleteReportFile(path) {
     if (!confirm('Delete this report file?')) return;
+    const pageEpoch = state.epoch;
     try {
       const enc = String(path).split('/').map(encodeURIComponent).join('/');
       const res = await Api.delete('/reports/files/' + enc);
+      if (pageEpoch !== state.epoch) return;
       if (res?.success) {
         toast('Report file deleted', { type: 'success' });
         loadReportFiles();
@@ -377,28 +401,40 @@ export function render() {
         toast('Failed to delete file', { type: 'error' });
       }
     } catch (e) {
+      if (pageEpoch !== state.epoch) return;
       toast('Failed to delete: ' + (e.message || e), { type: 'error' });
     }
   }
 
   // ── Data loading ──
   async function loadLastReport() {
+    const epoch = ++state.lastEpoch;
+    const pageEpoch = state.epoch;
+    const stale = () => epoch !== state.lastEpoch || pageEpoch !== state.epoch;
     try {
       const res = await Api.get('/reports/last');
+      if (stale()) return;
       state.lastReport = res;
       state.autoSend = res?.auto_send || false;
-      state.sendHour = res?.report_send_hour != null ? res.report_send_hour : null;    } catch (e) {
+      state.sendHour = res?.report_send_hour != null ? res.report_send_hour : null;
+    } catch (e) {
+      if (stale()) return;
       console.error('[Reports] Failed to load last report:', e);
     }
+    if (stale()) return;
     renderLastCard();
   }
 
   async function loadReportFiles() {
+    const epoch = ++state.filesEpoch;
+    const pageEpoch = state.epoch;
+    const stale = () => epoch !== state.filesEpoch || pageEpoch !== state.epoch;
     historyCard.innerHTML = '<div class="skeleton" style="height:80px;width:100%;border-radius:6px;"></div>';
     autoCard.innerHTML = '<div class="skeleton" style="height:80px;width:100%;border-radius:6px;"></div>';
 
     try {
       const res = await Api.get('/reports/files');
+      if (stale()) return;
       const groups = res?.files || [];
       // Pisahkan per sumber; file lama tanpa penanda tetap "manual".
       const kelompokkanRiwayat = (source) => groups
@@ -409,10 +445,24 @@ export function render() {
       renderHistory();
       renderAutoHistory();
     } catch (e) {
+      if (stale()) return;
       historyCard.innerHTML = '<div class="empty" style="padding:var(--s-4);color:var(--c-danger);"><p>Failed to load history: ' + escapeHtml(e.message || e) + '</p></div>';
       autoCard.innerHTML = '';
     }
   }
+
+  let cleaned = false;
+  container._cleanup = () => {
+    if (cleaned) return; // router memanggil destroy() lalu _cleanup
+    cleaned = true;
+    state.epoch++;
+    state.lastEpoch++;
+    state.filesEpoch++;
+    state.prefEpoch++;
+    state.generating = false;
+    if (activeCleanup === container._cleanup) activeCleanup = null;
+  };
+  activeCleanup = container._cleanup;
 
   // Init
   renderGenerateCard();
@@ -423,5 +473,5 @@ export function render() {
 }
 
 export function destroy() {
-  // Cleanup handled per-render
+  if (activeCleanup) activeCleanup();
 }
