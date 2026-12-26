@@ -535,6 +535,7 @@ function initGame(page) {
         let score = 0, streak = 0, time = 0, timer, currentProblem = {}, isPlaying = false, isPaused = false, totalQuestions = 0;
         let gameMode = 'unlimited', timeLimit = 120, questionLimit = 10, currentDifficulty = 'easy';
         let answerTimes = [], darkMode = false, problemSet = [];
+        let feedbackTimer = null; // handle setTimeout warna soal (checkAnswer)
 
         // DOM Elements
         const problemEl = page.querySelector('#problem'), answerEl = page.querySelector('#answer'), submitBtn = page.querySelector('#submitBtn');
@@ -788,7 +789,11 @@ function initGame(page) {
                 streak = 0;
                 problemEl.style.color = 'var(--danger)';
             }
-            setTimeout(() => { problemEl.style.color = 'var(--text-color)'; }, 300);
+            if (feedbackTimer) clearTimeout(feedbackTimer);
+            feedbackTimer = setTimeout(() => {
+                feedbackTimer = null;
+                problemEl.style.color = 'var(--text-color)';
+            }, 300);
             
             scoreEl.textContent = score;
             streakEl.textContent = streak;
@@ -849,6 +854,17 @@ function applyAppTheme() {
     darkMode = isDark;
 }
 applyAppTheme();
+
+// Router memanggil page._cleanup saat pindah halaman: hentikan interval
+// game dan timer tertunda agar tidak jalan atas DOM lepas (T-20).
+page._cleanup = () => {
+    isPlaying = false;
+    isPaused = false;
+    clearInterval(timer);
+    timer = null;
+    if (feedbackTimer) clearTimeout(feedbackTimer);
+    feedbackTimer = null;
+};
 
 }
 
