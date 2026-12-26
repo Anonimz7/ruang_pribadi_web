@@ -20,7 +20,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug',
 function fmtDate(iso) {
   if (!iso) return '-';
   const [y, m, d] = String(iso).slice(0, 10).split('-').map(Number);
-  if (!y || !m || !d) return String(iso);
+  if (!y || m < 1 || m > 12 || d < 1 || d > 31) return String(iso);
   return `${d} ${MONTHS[m - 1]} ${y}`;
 }
 
@@ -28,6 +28,7 @@ function fmtDate(iso) {
 function relLabel(iso) {
   if (!iso) return '';
   const [y, m, d] = String(iso).slice(0, 10).split('-').map(Number);
+  if (!y || m < 1 || m > 12 || d < 1 || d > 31) return '';
   const then = Date.UTC(y, m - 1, d);
   const now = new Date();
   const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
@@ -47,7 +48,7 @@ export function render() {
     perPage: 20,
     total: 0,
     items: [],
-    counts: { danger: 0, warning: 0, flagged: 0, clean: 0 },
+    counts: { danger: null, warning: null, flagged: null, clean: null },
     dataDate: null,
     latestFlag: null,
     groups: {}, // jumlah saham per tanggal utk seluruh hasil filter (bukan per halaman)
@@ -148,7 +149,7 @@ export function render() {
     const el = toolbar.querySelector('#pm-total');
     if (!el) return;
     const filter = state.q ? ` for “${state.q}”` : '';
-    el.textContent = `${state.total} stocks${filter}`;
+    el.textContent = state.error ? 'Failed to load' : `${state.total} stocks${filter}`;
   }
 
   function flagChips(s, max) {
@@ -356,9 +357,10 @@ export function render() {
         limit: state.perPage,
         offset: (state.page - 1) * state.perPage,
       });
-      state.items = data.items || [];
-      state.total = data.total || 0;
-      state.counts = data.counts || state.counts;
+      if (!data || !Array.isArray(data.items)) throw new Error('unexpected response (session may have expired)');
+      state.items = data.items;
+      state.total = data.total ?? data.items.length;
+      state.counts = data.counts || { danger: null, warning: null, flagged: null, clean: null };
       state.dataDate = data.data_date || null;
       state.latestFlag = data.latest_flag || null;
       state.groups = data.groups || {};
@@ -366,6 +368,7 @@ export function render() {
     } catch (e) {
       state.items = [];
       state.total = 0;
+      state.counts = { danger: null, warning: null, flagged: null, clean: null };
       state.error = e.message || String(e);
     }
     renderDate();
