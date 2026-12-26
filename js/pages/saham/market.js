@@ -57,7 +57,7 @@ const PERIODS = [30, 60, 90, 180, 365];
 
 /* ─── State ─── */
 const marketState = {
-  days: 30, loading: false, data: null, charts: [], loadEpoch: 0,
+  days: 30, loading: false, data: null, charts: [], loadEpoch: 0, screenerEpoch: 0, chartEpoch: 0,
 };
 
 /* ─── API ─── */
@@ -87,6 +87,7 @@ async function loadMarket() {
     marketState.loading = false;
     renderMarket();
   } catch (e) {
+    if (epoch !== marketState.loadEpoch) return;
     marketState.loading = false;
     toast('Failed to load market data: ' + (e.message || e), 'danger');
     renderLoading();
@@ -293,7 +294,13 @@ function renderMarket() {
   el.appendChild(buildScreenerSection());
 
   // Mount charts
-  requestAnimationFrame(() => mountMarketCharts(asp, mwi, marketData));
+  const chartEpoch = ++marketState.chartEpoch;
+  const root = marketRootEl;
+  requestAnimationFrame(() => {
+    if (chartEpoch === marketState.chartEpoch && marketRootEl === root) {
+      mountMarketCharts(asp, mwi, marketData);
+    }
+  });
 }
 
 function buildScreenerSection() {
@@ -333,6 +340,10 @@ function buildScreenerSection() {
     <div id="scr-result" style="font-size:var(--text-sm);color:var(--c-text-3);">Set the filters, then click Apply. The screener covers all issuers that already have fundamental data — it does not load automatically. The flow window follows the day selector above.</div>`;
   const result = wrap.querySelector('#scr-result');
   const run = async () => {
+    const epoch = ++marketState.screenerEpoch;
+    const loadEpoch = marketState.loadEpoch;
+    const stale = () => epoch !== marketState.screenerEpoch
+      || loadEpoch !== marketState.loadEpoch || !marketRootEl;
     const num = id => { const v = wrap.querySelector(id).value.trim(); return v === '' ? null : Number(v); };
     const params = { days: marketState.days, limit: 50, sort: wrap.querySelector('#scr-sort').value, flow: wrap.querySelector('#scr-flow').value };
     const roe = num('#scr-roe'); if (roe != null && !Number.isNaN(roe)) params.min_roe = roe / 100;
@@ -344,6 +355,7 @@ function buildScreenerSection() {
     result.textContent = 'Screening…';
     try {
       const res = await Api.get('/idx/market/screener', params);
+      if (stale()) return;
       const d = res?.data || res;
       const items = d.items || [];
       result.innerHTML = '';
@@ -363,6 +375,7 @@ function buildScreenerSection() {
         result.appendChild(none);
       }
     } catch (e) {
+      if (stale()) return;
       result.textContent = 'Failed to load screener — try again.';
     }
   };
@@ -383,13 +396,16 @@ function kpiTile(label, value, change, color) {
 
 async function mountMarketCharts(asp, mwi, marketData) {
   if (!marketRootEl) return;
+  const epoch = ++marketState.chartEpoch;
+  const root = marketRootEl;
   clearCharts();
   if (!marketData.length) return;
   try {
     await loadApexCharts();
   } catch (e) {
+    if (epoch !== marketState.chartEpoch || marketRootEl !== root) return;
     console.error('[Market] Failed to load chart library:', e);
-    marketRootEl.querySelectorAll('.market-page__chart').forEach(c => {
+    root.querySelectorAll('.market-page__chart').forEach(c => {
       c.innerHTML = `<div style="display:flex;align-items:center;justify-content:center;height:100%;color:var(--c-text-3);font-size:var(--text-sm);">
         <span style="margin-right:var(--s-2);">${icons['alert-circle']}</span> Failed to load chart library
       </div>`;
@@ -397,7 +413,8 @@ async function mountMarketCharts(asp, mwi, marketData) {
     return;
   }
 
-  const containers = marketRootEl.querySelectorAll('.market-page__chart');
+  if (epoch !== marketState.chartEpoch || marketRootEl !== root) return;
+  const containers = root.querySelectorAll('.market-page__chart');
   containers.forEach(container => {
     const type = container.dataset.chartType;
     let chart;
@@ -517,13 +534,17 @@ function buildTable(title, headers, rows) {
 
 /* ─── Cleanup ─── */
 function cleanup() {
-  clearCharts();
   marketState.loadEpoch++;
+  marketState.screenerEpoch++;
+  marketState.chartEpoch++;
+  marketState.loading = false;
+  clearCharts();
   marketRootEl = null; marketRefs = {};
 }
 
 /* ─── Export render ─── */
 export function render() {
+  cleanup();
   marketState.days = 30; marketState.loading = false; marketState.data = null; marketState.charts = [];
   marketRootEl = createEl('div', { class: 'market-page', style: { maxWidth: '900px', margin: '0 auto', padding: 'var(--s-4)' } });
   marketRefs = {};
