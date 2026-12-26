@@ -33,7 +33,7 @@ const LIST_LIMIT = 20;
 
 const mdState = {
   kind: 'commodity', series: [], total: 0, offset: 0,
-  selected: null, points: [], status: {}, loading: false,
+  selected: null, points: [], status: {}, statusError: {}, loading: false, seriesError: '', pricesError: '', pricesLoading: false,
   charts: [], statusEpoch: 0, seriesEpoch: 0, pricesEpoch: 0, chartEpoch: 0,
   chartRange: '5y',
 };
@@ -76,7 +76,7 @@ function correctedCoverage(statusRes) {
    (an FX rate like 17983.82 keeps its cents) and up to 4 for small ones
    (0.0394 stays readable). */
 function fmtValue(v) {
-  if (v == null) return '-';
+  if (v == null || v === '' || !Number.isFinite(Number(v))) return '-';
   const n = Number(v);
   if (Math.abs(n) >= 1000) return n.toLocaleString('en-US', { maximumFractionDigits: 2 });
   return n.toLocaleString('en-US', { maximumFractionDigits: 4 });
@@ -98,13 +98,15 @@ async function loadStatus() {
     try {
       const res = await Api.get('/market-data/status', { kind });
       if (epoch !== mdState.statusEpoch) return;
-      if (res) {
-        mdState.status[kind] = correctedCoverage(res);
-        renderHeader();
-      }
+      if (!res) throw new Error('empty response (session may have expired)');
+      mdState.status[kind] = correctedCoverage(res);
+      delete mdState.statusError[kind];
+      renderHeader();
     } catch (e) {
       if (epoch !== mdState.statusEpoch) return;
-      toast('Failed to load market data status: ' + (e.message || e), 'danger');
+      mdState.statusError[kind] = e.message || String(e);
+      toast('Failed to load market data status: ' + mdState.statusError[kind], 'danger');
+      renderHeader();
     }
   }
 }
@@ -118,14 +120,15 @@ async function loadSeries(reset) {
   const offset = reset ? 0 : mdState.series.length;
   const kind = mdState.kind;
   mdState.loading = true;
+  mdState.seriesError = '';
   renderSeriesList();
   try {
     const params = { kind, limit: LIST_LIMIT, offset };
     const res = await Api.get('/market-data/series', params);
     if (epoch !== mdState.seriesEpoch) return;
-    if (!res) { mdState.loading = false; return; } // 401 -> auto-logout
-    mdState.total = res.total || 0;
-    mdState.series = reset ? (res.items || []) : mdState.series.concat(res.items || []);
+    if (!res || !Array.isArray(res.items)) throw new Error('unexpected response (session may have expired)');
+    mdState.total = res.total ?? res.items.length;
+    mdState.series = reset ? res.items : mdState.series.concat(res.items);
     mdState.offset = mdState.series.length;
     mdState.loading = false;
     // Segarkan display_name seri terpilih dari daftar yang baru
@@ -147,7 +150,8 @@ async function loadSeries(reset) {
   } catch (e) {
     if (epoch !== mdState.seriesEpoch) return;
     mdState.loading = false;
-    toast('Failed to load series: ' + (e.message || e), 'danger');
+    mdState.seriesError = e.message || String(e);
+    toast('Failed to load series: ' + mdState.seriesError, 'danger');
     renderSeriesList();
   }
 }
@@ -161,6 +165,8 @@ async function selectSeries(identity) {
   mdState.selected = { ...identity,
     display_name: listed?.display_name || identity.display_name || null };
   mdState.points = [];
+  mdState.pricesError = '';
+  mdState.pricesLoading = true;
   renderSeriesList();
   renderDetail();
   try {
@@ -170,9 +176,10 @@ async function selectSeries(identity) {
       limit: 2000,
     });
     if (epoch !== mdState.pricesEpoch) return;
-    if (!res) return; // 401 -> auto-logout
+    if (!res || !Array.isArray(res.points)) throw new Error('unexpected response (session may have expired)');
     // Drop future-dated points (2027 Zimbabwe mislabels, exact duplicates).
-    mdState.points = (res.points || []).filter((p) => !isFuturePeriod(p.period));
+    mdState.points = res.points.filter((p) => !isFuturePeriod(p.period));
+    mdState.pricesLoading = false;
     mdState.meta = {
       indicator: res.indicator, unit: res.unit, currency: res.currency,
       frequency: res.frequency, source: res.source, series_code: res.series_code,
@@ -181,7 +188,9 @@ async function selectSeries(identity) {
     await mountChart();
   } catch (e) {
     if (epoch !== mdState.pricesEpoch) return;
-    toast('Failed to load prices: ' + (e.message || e), 'danger');
+    mdState.pricesLoading = false;
+    mdState.pricesError = e.message || String(e);
+    toast('Failed to load prices: ' + mdState.pricesError, 'danger');
     renderDetail();
   }
 }
@@ -219,7 +228,7 @@ async function mountChart() {
   }
   if (epoch !== mdState.chartEpoch || mdRootEl !== root) return;
   try {
-    const data = chartPoints().map((p) => ({ date: periodToDate(p.period), close: p.value }));
+    const data = chartPoints().filter((p) => p.value != null && Number.isFinite(Number(p.value))).map((p) => ({ date: periodToDate(p.period), close: Number(p.value) }));
     const chart = buildLineChartApex(container, data, '#0EA5A4', {
       height: 260, name: mdState.meta?.indicator || mdState.selected?.series_code || 'Value',
     });
@@ -240,14 +249,16 @@ function renderHeader() {
   if (!el) return;
   const com = mdState.status.commodity;
   const fx = mdState.status.fx;
-  const cov = (c, label) => c
+  const cov = (c, label, kind) => c
     ? `${label}: latest ${escapeHtml(c.latest || '-')} · ${escapeHtml(fmtPrice(c.total))} rows`
-    : `${label}: loading…`;
+    : mdState.statusError[kind]
+      ? `${label}: failed to load`
+      : `${label}: loading…`;
   el.innerHTML = `
     <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:var(--s-3);">
       <div>
         <h1 style="margin:0;">Market Data</h1>
-        <div style="font-size:var(--text-sm);color:var(--c-text-3);margin-top:4px;">${cov(com, 'Commodity')} &nbsp;·&nbsp; ${cov(fx, 'FX')}</div>
+        <div style="font-size:var(--text-sm);color:var(--c-text-3);margin-top:4px;">${cov(com, 'Commodity', 'commodity')} &nbsp;·&nbsp; ${cov(fx, 'FX', 'fx')}</div>
       </div>
     </div>`;
 }
@@ -284,7 +295,9 @@ function renderSeriesList() {
   }
   if (mdState.series.length === 0) {
     el.innerHTML = `<div class="card" style="padding:var(--s-6);text-align:center;">
-      <div style="font-size:var(--text-sm);color:var(--c-text-3);">No series found</div></div>`;
+      <div style="font-size:var(--text-sm);color:${mdState.seriesError ? 'var(--c-danger)' : 'var(--c-text-3)'};">${mdState.seriesError ? 'Failed to load series: ' + escapeHtml(mdState.seriesError) : 'No series found'}</div>
+      ${mdState.seriesError ? '<button type="button" class="btn btn--secondary btn--sm market-data-page__retry" style="margin-top:var(--s-3);">Retry</button>' : ''}</div>`;
+    el.querySelector('.market-data-page__retry')?.addEventListener('click', () => loadSeries(true));
     return;
   }
   const rows = mdState.series.map((s) => {
@@ -334,8 +347,13 @@ function renderDetail() {
   const meta = mdState.meta || {};
   const pts = mdState.points;
   if (mdState.selected && pts.length === 0) {
+    const msg = mdState.pricesLoading ? 'Loading prices…'
+      : mdState.pricesError ? 'Failed to load prices: ' + escapeHtml(mdState.pricesError)
+      : 'No price data for this series.';
     el.innerHTML = `<div class="card" style="padding:var(--s-6);text-align:center;">
-      <div style="font-size:var(--text-sm);color:var(--c-text-3);">Loading prices…</div></div>`;
+      <div style="font-size:var(--text-sm);color:${mdState.pricesError ? 'var(--c-danger)' : 'var(--c-text-3)'};">${msg}</div>
+      ${mdState.pricesError ? '<button type="button" class="btn btn--secondary btn--sm market-data-page__retry-prices" style="margin-top:var(--s-3);">Retry</button>' : ''}</div>`;
+    el.querySelector('.market-data-page__retry-prices')?.addEventListener('click', () => selectSeries(mdState.selected));
     return;
   }
   const last = pts[pts.length - 1];
