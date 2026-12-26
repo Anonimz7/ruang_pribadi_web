@@ -94,14 +94,17 @@ function filterMenuItems() {
   }
 
   if (!isLoggedIn) {
-    // Guest (logout) di mode non-portal: tampilkan System + section Menu (tools publik)
-    // tanpa filter tier, agar /tools tetap bernavigasi walau belum login.
+    // E3: guest di mode non-portal hanya melihat item yang memang
+    // boleh diakses rank guest (minTier >= rank guest), sama
+    // seperti filter user login. Item tier lebih tinggi tidak
+    // ditampilkan, bukan ditampilkan lalu ditolak router.
     // Media/Market/Admin (milik portal Saham) sudah ter-exclude oleh !app.portal.
     const currentSection = sectionOfCurrentPage();
     for (const { value: sec, label: secLabel } of MENU_SECTIONS) {
       if (sec === 'system') continue;
       if (currentSection && sec !== currentSection) continue;
-      const items = menuConfig.filter((app) => app.section === sec && !app.portal && app.inDrawer !== false);
+      const items = menuConfig.filter((app) => app.section === sec && !app.portal && app.inDrawer !== false
+        && Auth.canAccess(app.key, app.minTier));
       if (items.length === 0) continue;
       sections.push({ label: secLabel, items: items.map(toNavItem) });
     }

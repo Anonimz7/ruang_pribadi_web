@@ -29,8 +29,14 @@ function isTokenExpired(token) {
  * Derive effective rank from user payload (backend-provided rank wins).
  */
 function userRank(user) {
-  const rank = Number(user?.rank);
-  return Number.isFinite(rank) && rank >= 0 ? rank : tierRank(user?.tier);
+  // E3: hanya rank numerik sungguhan yang dipercaya. Number(null),
+  // Number(''), dan Number(false) semuanya 0 = rank admin, jadi
+  // rank null/kosong dari backend tidak boleh menjadi admin;
+  // jatuh ke rank tier (tier tak dikenal = guest).
+  const rank = user?.rank;
+  return typeof rank === 'number' && Number.isFinite(rank) && rank >= 0
+    ? rank
+    : tierRank(user?.tier);
 }
 
 /**
@@ -140,9 +146,13 @@ export const Auth = {
    *   rank <= minTier  ->  dapat akses.
    * minTier default = tier dasar -> semua user login (rank <= max) lolos.
    */
-  canAccess(appKey, minTier = 3) {
-    const need = Number.isFinite(minTier) ? minTier : 3;
-    return store.rank <= need || store.rank <= tierRank('admin');
+  canAccess(appKey, minTier) {
+    // E3 default-deny: minTier tidak dikenal/tidak valid berarti
+    // tidak ada yang boleh, bukan tier dasar untuk semua orang.
+    if (typeof minTier !== 'number' || !Number.isFinite(minTier)) {
+      return false;
+    }
+    return store.rank <= minTier;
   },
 
   // Bacaan cepat: apakah user berguna admin (rank tertinggi).
