@@ -21,13 +21,11 @@ function hourOptionsHtml(selected) {
 function formatDate(iso) {
   if (!iso) return '-';
   const d = new Date(iso);
-  if (isNaN(d)) return '-';
   return d.toLocaleDateString('en-US') + ' ' + d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
 }
 
 function formatSize(f) {
-  return f.size_kb != null && Number.isFinite(Number(f.size_kb)) && Number(f.size_kb) >= 0
-    ? formatBytes(Number(f.size_kb) * 1024) : '-';
+  return f.size_kb != null ? formatBytes((f.size_kb || 0) * 1024) : '-';
 }
 
 function fileTypeIcon(f) {
@@ -74,9 +72,6 @@ export function render() {
     generated: null,
     autoSend: false,
     sendHour: null,
-    prefsLoaded: false,
-    prefsError: '',
-    savingPrefs: false,
     generating: false,
     sinceHours: 24,
     collapsed: loadCollapsed(),
@@ -204,8 +199,6 @@ export function render() {
       </div>
     ` : '';
     body.innerHTML = `
-      ${state.prefsError ? `<p style="color:var(--c-danger);font-size:var(--text-sm);">Failed to load report preferences: ${escapeHtml(state.prefsError)}. Auto-send controls are disabled until they load.</p>` : ''}
-      ${!state.prefsLoaded && !state.prefsError ? '<p style="color:var(--c-text-3);font-size:var(--text-sm);">Loading preferences…</p>' : ''}
       <div class="reports-page__last-status">
         <span class="reports-page__last-icon">${icons['file-text']}</span>
         <div style="display:flex;flex-direction:column;gap:4px;">
@@ -220,7 +213,7 @@ export function render() {
           <span class="reports-page__autosend-title">Auto-send reports</span>
           <span class="reports-page__autosend-sub">Send reports automatically every 24 hours</span>
         </span>
-        <span class="toggle ${state.autoSend ? 'toggle--on' : ''}" id="auto-send-toggle" role="switch" aria-checked="${!!state.autoSend}" aria-label="Auto-send" ${state.prefsLoaded ? '' : 'aria-disabled="true" style="opacity:0.5;pointer-events:none;"'}></span>
+        <span class="toggle ${state.autoSend ? 'toggle--on' : ''}" id="auto-send-toggle" role="switch" aria-checked="${!!state.autoSend}" aria-label="Auto-send"></span>
       </label>
       ${hourSel}
     `;
@@ -268,7 +261,7 @@ export function render() {
 
     const body = createEl('div', {}, []);
     const cats = state.generated.reports || [];
-    const total = state.generated.total ?? 0;
+    const total = state.generated.total || 0;
 
     if (!cats.length) {
       body.innerHTML = `<p style="color:var(--c-text-3);font-size:var(--text-sm);">${total ? escapeHtml(total) + ' articles collected, no reports.' : 'No new articles in this period.'}</p>`;
@@ -353,7 +346,6 @@ export function render() {
     }
     state.autoSend = autoSend;
     state.sendHour = sendHour;
-    state.savingPrefs = state.pendingPrefs.length > 0;
   }
 
   // Antrekan satu PUT preferensi (snapshot field yang dikirim op ini).
@@ -373,8 +365,7 @@ export function render() {
         const params = [];
         if ('autoSend' in op) params.push('auto_send=' + op.autoSend);
         if ('sendHour' in op && op.sendHour != null) params.push('report_send_hour=' + op.sendHour);
-        const res = await Api.put('/reports/preferences?' + params.join('&'));
-        if (res?.success === false) throw new Error(res.message || 'request rejected');
+        await Api.put('/reports/preferences?' + params.join('&'));
         if ('autoSend' in op) state.confirmedAutoSend = op.autoSend;
         if ('sendHour' in op) state.confirmedSendHour = op.sendHour;
         state.pendingPrefs = state.pendingPrefs.filter(o => o !== op);
@@ -407,10 +398,6 @@ export function render() {
   }
 
   function toggleAutoSend() {
-    // Belum termuat: jangan toggle dari nilai default. Klik beruntun
-    // saat saving tidak diblokir savingPrefs — antrean pending di atas
-    // yang menjamin urutan & rollback-nya.
-    if (!state.prefsLoaded) return;
     state.toggleEpoch++;
     const val = !state.autoSend;
     const op = { autoSend: val };
@@ -427,24 +414,14 @@ export function render() {
   }
 
   function saveSendHour(hourEl) {
-    if (!state.prefsLoaded) return;
-    const val = parseInt(hourEl.value, 10);
-    if (!Number.isInteger(val) || val < 0 || val > 23) {
-      toast('Send hour must be between 00:00 and 23:00', { type: 'error' });
-      renderLastCard();
-      return;
-    }
     state.hourEpoch++;
+    const val = parseInt(hourEl.value, 10);
     enqueuePref({ sendHour: val }, state.epoch,
       'Send hour: ' + String(val).padStart(2, '0') + ':00');
   }
 
   async function generateReport() {
     if (state.generating) return;
-    if (!PERIOD_OPTIONS.includes(state.sinceHours)) {
-      toast('Choose a valid report period', { type: 'error' });
-      return;
-    }
     const pageEpoch = state.epoch;
     state.generating = true;
     renderGenerateCard();
@@ -458,7 +435,7 @@ export function render() {
         const fileCount = cats.reduce((n, c) => n + ((c.files || []).length), 0);
         state.generated = res;
         renderResult();
-        toast(`Report generated successfully: ${res.total ?? '—'} articles, ${fileCount} file${fileCount === 1 ? '' : 's'}`, { type: 'success' });
+        toast(`Report generated successfully: ${res.total} articles, ${fileCount} file${fileCount === 1 ? '' : 's'}`, { type: 'success' });
         loadReportFiles();
         loadLastReport();
       } else {
@@ -475,12 +452,9 @@ export function render() {
     }
   }
 
-  const deletingPaths = new Set();
   async function deleteReportFile(path) {
-    if (!path || deletingPaths.has(path)) return;
     if (!confirm('Delete this report file?')) return;
     const pageEpoch = state.epoch;
-    deletingPaths.add(path);
     try {
       const enc = String(path).split('/').map(encodeURIComponent).join('/');
       const res = await Api.delete('/reports/files/' + enc);
@@ -494,8 +468,6 @@ export function render() {
     } catch (e) {
       if (pageEpoch !== state.epoch) return;
       toast('Failed to delete: ' + (e.message || e), { type: 'error' });
-    } finally {
-      deletingPaths.delete(path);
     }
   }
 
@@ -514,7 +486,6 @@ export function render() {
     try {
       const res = await Api.get('/reports/last');
       if (stale()) return;
-      if (!res || typeof res !== 'object') throw new Error('empty response (session may have expired)');
       state.lastReport = res;
       if (toggleEpoch === state.toggleEpoch && !togglePending) {
         state.confirmedAutoSend = res?.auto_send || false;
@@ -523,13 +494,9 @@ export function render() {
         state.confirmedSendHour = res?.report_send_hour != null ? res.report_send_hour : null;
       }
       recomputePrefUi();
-      state.prefsLoaded = true;
-      state.prefsError = '';
     } catch (e) {
       if (stale()) return;
       console.error('[Reports] Failed to load last report:', e);
-      state.prefsLoaded = false;
-      state.prefsError = e.message || String(e);
     }
     if (stale()) return;
     renderLastCard();
@@ -545,8 +512,7 @@ export function render() {
     try {
       const res = await Api.get('/reports/files');
       if (stale()) return;
-      if (!res || !Array.isArray(res.files)) throw new Error('unexpected response (session may have expired)');
-      const groups = res.files;
+      const groups = res?.files || [];
       // Pisahkan per sumber; file lama tanpa penanda tetap "manual".
       const kelompokkanRiwayat = (source) => groups
         .map(g => ({ date: g.date, files: (g.files || []).filter(f => (f.source || 'manual') === source) }))
@@ -558,7 +524,7 @@ export function render() {
     } catch (e) {
       if (stale()) return;
       historyCard.innerHTML = '<div class="empty" style="padding:var(--s-4);color:var(--c-danger);"><p>Failed to load history: ' + escapeHtml(e.message || e) + '</p></div>';
-      autoCard.innerHTML = '<div class="empty" style="padding:var(--s-4);color:var(--c-danger);"><p>Failed to load auto-send history.</p></div>';
+      autoCard.innerHTML = '';
     }
   }
 
