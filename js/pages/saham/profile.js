@@ -10,18 +10,20 @@ import { toast } from '../../ui/toast.js';
 import { showLogin } from '../login-modal.js';
 import { createModal } from '../../ui/modal.js';
 
-// Cache akses tier: fitur yang terbuka untuk rank user saat ini
-let accessCount = 0;
-let accessTotal = 0;
+// Cache akses tier: fitur yang terbuka untuk rank user saat ini.
+// null = belum/gagal dimuat (bukan 0 fitur).
+let accessCount = null;
+let accessTotal = null;
 
 async function refreshAccessData() {
   try {
     const cfg = await fetchMenuConfig();
+    if (!Array.isArray(cfg)) throw new Error('unexpected menu config');
     accessTotal = cfg.length;
     accessCount = cfg.filter(a => Auth.canAccess(a.key, a.minTier)).length;
   } catch {
-    accessCount = 0;
-    accessTotal = 0;
+    accessCount = null;
+    accessTotal = null;
   }
 }
 
@@ -105,7 +107,7 @@ function buildHero() {
   const badge = createEl('span', {
     class: 'badge ' + badgeTone,
     style: { marginTop: 'var(--s-1)' },
-  }, [(store.tier || 'guest').toUpperCase()]);
+  }, [(store.tier || 'unknown tier').toUpperCase()]);
   info.appendChild(badge);
 
   card.append(avatar, info);
@@ -122,7 +124,7 @@ function buildAccessCard() {
     card.appendChild(badge);
   } else {
     card.appendChild(createEl('p', { class: 'profile-muted' },
-      [`Tier ${(store.tier || 'guest').toUpperCase()} (rank ${store.rank}) unlocks ${accessCount} of ${accessTotal || '?'} features.`]));
+      [`Tier ${(store.tier || 'unknown tier').toUpperCase()} (rank ${store.rank ?? '?'}) unlocks ${accessCount ?? '—'} of ${accessTotal ?? '—'} features.`]));
   }
   return card;
 }
@@ -167,13 +169,15 @@ function buildPasswordCard() {
 
   const onSave = async () => {
     if (changing) return;
-    const op = oldInput.value.trim();
-    const np = newInput.value.trim();
-    const cp = confirmInput.value.trim();
+    // Password tidak di-trim: spasi di awal/akhir adalah bagian password.
+    const op = oldInput.value;
+    const np = newInput.value;
+    const cp = confirmInput.value;
 
     if (!op || !np || !cp) { toast('All fields are required', { type: 'error' }); return; }
     if (np !== cp) { toast('New passwords do not match', { type: 'error' }); return; }
     if (np.length < 8) { toast('Password must be at least 8 characters', { type: 'error' }); return; }
+    if (np === op) { toast('New password must differ from the old password', { type: 'error' }); return; }
 
     changing = true;
     renderBtn();
