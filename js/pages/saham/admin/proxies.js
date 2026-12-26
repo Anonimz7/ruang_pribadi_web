@@ -5,7 +5,7 @@ import Api from '../../../core/api.js';
 import { toast } from '../../../ui/toast.js';
 
 function formatLatency(ms) {
-  if (ms == null) return '-';
+  if (ms == null || ms === '' || !Number.isFinite(Number(ms))) return '-';
   return `${ms} ms`;
 }
 
@@ -21,6 +21,9 @@ export function render() {
     logLines: [],
     logFile: '',
     logsLoading: false,
+    settingsLoaded: false,
+    settingsError: '',
+    logsError: '',
   };
 
   const container = createEl('div', { class: 'admin-proxies' }, []);
@@ -74,6 +77,12 @@ export function render() {
         statusText.style.color = 'var(--c-success)';
         statusBadge.className = 'badge badge--success';
         statusBadge.textContent = 'Active';
+      } else if (state.settingsError) {
+        statusIcon.style.color = 'var(--c-danger)';
+        statusText.textContent = 'Failed to load settings';
+        statusText.style.color = 'var(--c-danger)';
+        statusBadge.className = 'badge badge--danger';
+        statusBadge.textContent = 'Error';
       } else {
         statusIcon.style.color = 'var(--c-warn)';
         statusText.textContent = 'No API Key Yet';
@@ -140,6 +149,7 @@ export function render() {
       renderButtons();
       try {
         const res = await Api.post('/admin/proxies/webshare/sync');
+        if (res?.success === false) throw new Error(res.message || 'sync rejected');
         toast(res?.message || 'Webshare proxies synced', { type: 'success' });
         await loadProxySettings();
       } catch (e) {
@@ -222,10 +232,25 @@ export function render() {
 
     saveBtn.addEventListener('click', async () => {
       if (state.saving) return;
+      if (!state.settingsLoaded) {
+        toast('Settings have not loaded successfully — reload before saving so existing proxies are not overwritten', { type: 'error' });
+        return;
+      }
+      const proxies = textarea.value.trim();
+      // Validasi format per baris sebelum request: HOST:PORT[:USER:PASS]
+      for (const line of proxies.split('\n').map(s => s.trim()).filter(Boolean)) {
+        const parts = line.split(':');
+        const port = Number(parts[1]);
+        if ((parts.length !== 2 && parts.length !== 4) || !parts[0] || /\s/.test(parts[0])
+            || !Number.isInteger(port) || port < 1 || port > 65535
+            || (parts.length === 4 && (!parts[2] || !parts[3]))) {
+          toast(`Invalid proxy line: ${line} (expected IP:PORT or IP:PORT:USERNAME:PASSWORD)`, { type: 'error' });
+          return;
+        }
+      }
       state.saving = true;
       renderButtons();
       try {
-        const proxies = textarea.value.trim();
         // Input key tinggal di card Webshare, bukan card Proxy ini; akses
         // opsional agar Save tetap jalan (dan gagalnya tampil) untuk semua card.
         let webshareKey = webshareCard?._keyInput?.value?.trim() || '';
@@ -234,9 +259,10 @@ export function render() {
           proxies,
           webshare_api_key: webshareKey || null,
         });
+        if (res?.success === false) throw new Error(res.message || 'request rejected');
         state.keyConfigured = !!res?.webshare_key_configured;
         if (webshareCard?._keyInput) webshareCard._keyInput.value = '';
-        toast(`${res?.proxy_count ?? 0} proxies saved`, { type: 'success' });
+        toast(res?.proxy_count == null ? 'Proxies saved' : `${res.proxy_count} proxies saved`, { type: 'success' });
         webshareCard?._render?.();
       } catch (e) {
         toast('Failed to save: ' + (e.message || e), { type: 'error' });
@@ -247,10 +273,12 @@ export function render() {
     });
 
     testBtn.addEventListener('click', async () => {
+      if (state.saving) return;
       state.saving = true;
       renderButtons();
       try {
         const res = await Api.post('/admin/proxies/test');
+        if (!res || res.success === false) throw new Error(res?.message || 'test rejected');
         state.testResult = res;
         renderTestResults();
         await state.loadLogs?.();
@@ -281,8 +309,8 @@ export function render() {
       resultWrap.innerHTML = '';
       resultWrap.style.display = '';
 
-      const total = r.total ?? 0;
-      const working = r.working ?? 0;
+      const total = r.total ?? (r.results || []).length;
+      const working = r.working ?? (r.results || []).filter(x => x.working === true).length;
       const failed = Math.max(0, total - working);
 
       // Summary section label
@@ -350,7 +378,8 @@ export function render() {
 
       logBody.innerHTML = '';
       if (!state.logLines.length) {
-        logBody.appendChild(createEl('div', { class: 'admin-proxies__log-empty' }, ['No proxy test logs yet.\nRun "Test All" to see results.']));
+        logBody.appendChild(createEl('div', { class: 'admin-proxies__log-empty', style: state.logsError ? { color: 'var(--c-danger)' } : {} },
+          [state.logsError ? `Failed to load logs: ${state.logsError}. Press refresh to retry.` : 'No proxy test logs yet.\nRun "Test All" to see results.']));
         return;
       }
       state.logLines.forEach(line => {
@@ -365,18 +394,23 @@ export function render() {
     }
 
     async function loadLogs() {
+      if (state.logsLoading) return;
       state.logsLoading = true;
+      state.logsError = '';
       renderIsiLog();
       try {
         const res = await Api.get('/admin/proxies/logs', { lines: 120 });
-        state.logLines = Array.isArray(res?.lines) ? res.lines : [];
-        state.logFile = res?.current_file || '';
+        if (!res || !Array.isArray(res.lines)) throw new Error('unexpected response');
+        state.logLines = res.lines;
+        state.logFile = res.current_file || '';
       } catch (e) {
         state.logLines = [];
         state.logFile = '';
+        state.logsError = e.message || String(e);
+      } finally {
+        state.logsLoading = false;
+        renderIsiLog();
       }
-      state.logsLoading = false;
-      renderIsiLog();
     }
 
     state.loadLogs = loadLogs;
@@ -395,19 +429,25 @@ export function render() {
     container.classList.add('admin-proxies--loading');
     try {
       const res = await Api.get('/admin/proxies');
-      state.proxies = res?.proxies || '';
-      state.keyConfigured = !!res?.webshare_key_configured;
-      state.keyMasked = res?.webshare_key_masked || '';
+      if (!res || typeof res !== 'object') throw new Error('empty response (session may have expired)');
+      state.proxies = res.proxies || '';
+      state.keyConfigured = !!res.webshare_key_configured;
+      state.keyMasked = res.webshare_key_masked || '';
       state.testResult = null;
       state.keyTestResult = null;
+      state.settingsLoaded = true;
+      state.settingsError = '';
+      proxyCard.querySelector('textarea').value = state.proxies;
     } catch (e) {
-      console.error('[Proxies] Failed to load settings:', e);
+      state.settingsLoaded = false;
+      state.settingsError = e.message || String(e);
+      toast('Failed to load proxy settings: ' + state.settingsError, { type: 'error' });
+    } finally {
+      container.classList.remove('admin-proxies--loading');
+      webshareCard._render();
+      proxyCard._render();
+      proxyCard._renderResults();
     }
-    container.classList.remove('admin-proxies--loading');
-    webshareCard._render();
-    proxyCard.querySelector('textarea').value = state.proxies;
-    proxyCard._render();
-    proxyCard._renderResults();
   }
 
   container._cleanup = () => {};
