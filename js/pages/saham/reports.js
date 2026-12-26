@@ -57,11 +57,14 @@ function fileRowHtml(f) {
   `;
 }
 
-function attachDeleteHandlers(root) {
+function attachDeleteHandlers(root, onDelete) {
   root.querySelectorAll('[data-delete]').forEach(btn => {
-    btn.addEventListener('click', () => deleteReportFile(btn.dataset.delete));
+    btn.addEventListener('click', () => onDelete(btn.dataset.delete));
   });
 }
+
+// destroy() modul (kontrak router lama) meneruskan ke cleanup mount aktif.
+let activeCleanup = null;
 
 export function render() {
   const state = {
@@ -77,6 +80,29 @@ export function render() {
     generating: false,
     sinceHours: 24,
     collapsed: loadCollapsed(),
+    epoch: 0,
+    lastEpoch: 0,
+    filesEpoch: 0,
+    // Epoch terpisah per preferensi: ganti jam tidak membatalkan
+    // rollback toggle yang gagal (dan sebaliknya).
+    toggleEpoch: 0,
+    hourEpoch: 0,
+    // PUT preferensi yang sedang jalan: GET /reports/last yang mulai
+    // selama pending bisa membawa snapshot pra-PUT, jadi field itu
+    // tidak boleh diterapkan walau epoch saat GET mulai masih sama.
+    togglePending: 0,
+    hourPending: 0,
+    // Nilai terkonfirmasi terakhir per field + rantai PUT pending.
+    // Rollback tidak boleh ke nilai optimistis sebelumnya (jam 7→9→11
+    // dengan kedua PUT gagal harus kembali 7, bukan 9): UI dihitung
+    // ulang dari pending tersisa, atau nilai terkonfirmasi bila habis.
+    // PUT preferensi juga diserialisasi lewat prefQueue agar urutan
+    // sampai di server sama dengan urutan klik.
+    confirmedAutoSend: false,
+    confirmedSendHour: null,
+    pendingPrefs: [],
+    prefSeq: 0,
+    prefQueue: Promise.resolve(),
   };
 
   function loadCollapsed() {
@@ -194,7 +220,7 @@ export function render() {
           <span class="reports-page__autosend-title">Auto-send reports</span>
           <span class="reports-page__autosend-sub">Send reports automatically every 24 hours</span>
         </span>
-        <span class="toggle ${state.autoSend ? 'toggle--on' : ''}" id="auto-send-toggle" role="switch" aria-checked="${!!state.autoSend}" aria-label="Auto-send" ${state.prefsLoaded && !state.savingPrefs ? '' : 'aria-disabled="true" style="opacity:0.5;pointer-events:none;"'}></span>
+        <span class="toggle ${state.autoSend ? 'toggle--on' : ''}" id="auto-send-toggle" role="switch" aria-checked="${!!state.autoSend}" aria-label="Auto-send" ${state.prefsLoaded ? '' : 'aria-disabled="true" style="opacity:0.5;pointer-events:none;"'}></span>
       </label>
       ${hourSel}
     `;
@@ -264,7 +290,7 @@ export function render() {
       });
     }
     resultCard.appendChild(body);
-    attachDeleteHandlers(body);
+    attachDeleteHandlers(body, deleteReportFile);
   }
 
   // ── Riwayat manual (dikelompokkan per tanggal) ──
@@ -288,7 +314,7 @@ export function render() {
       });
     }
     renderCardHead(historyCard, 'Previous Reports (Manual)', body, 'history', icons['file-text']);
-    attachDeleteHandlers(body);
+    attachDeleteHandlers(body, deleteReportFile);
   }
 
   // ── Riwayat auto-send ──
@@ -312,57 +338,105 @@ export function render() {
       });
     }
     renderCardHead(autoCard, 'Auto-send reports', body, 'auto', icons['refresh']);
-    attachDeleteHandlers(body);
+    attachDeleteHandlers(body, deleteReportFile);
   }
 
   // ── Actions ──
-  async function toggleAutoSend() {
-    if (!state.prefsLoaded || state.savingPrefs) return;
-    const val = !state.autoSend;
-    const prevHour = state.sendHour;
-    state.autoSend = val;
-    if (val && state.sendHour == null) state.sendHour = 7;
-    state.savingPrefs = true;
-    renderLastCard();
-    try {
-      // Backend membaca auto_send sebagai query param (bukan body)
-      let url = '/reports/preferences?auto_send=' + val;
-      if (val && state.sendHour != null) url += '&report_send_hour=' + state.sendHour;
-      const res = await Api.put(url);
-      if (res?.success === false) throw new Error(res.message || 'request rejected');
-      toast(val ? 'Auto-send enabled' : 'Auto-send disabled', { type: 'success' });
-    } catch (e) {
-      state.autoSend = !val;
-      state.sendHour = prevHour;
-      toast('Failed to save preferences: ' + (e.message || e), { type: 'error' });
-    } finally {
-      state.savingPrefs = false;
-      renderLastCard();
+  // UI preferensi = nilai pending terakhir per field, atau nilai
+  // terkonfirmasi terakhir bila tidak ada pending untuk field itu.
+  function recomputePrefUi() {
+    let autoSend = state.confirmedAutoSend;
+    let sendHour = state.confirmedSendHour;
+    for (const op of state.pendingPrefs) {
+      if ('autoSend' in op) autoSend = op.autoSend;
+      if ('sendHour' in op) sendHour = op.sendHour;
     }
+    state.autoSend = autoSend;
+    state.sendHour = sendHour;
+    state.savingPrefs = state.pendingPrefs.length > 0;
   }
 
-  async function saveSendHour(hourEl) {
-    if (!state.prefsLoaded || state.savingPrefs) return;
+  // Antrekan satu PUT preferensi (snapshot field yang dikirim op ini).
+  // Sukses mengonfirmasi field op; gagal membuang op dari rantai lalu
+  // UI dihitung ulang, jadi rollback selalu ke nilai terkonfirmasi /
+  // pending tersisa, bukan nilai optimistis yang belum terkonfirmasi.
+  function enqueuePref(op, pageEpoch, successMsg) {
+    op.id = ++state.prefSeq;
+    state.pendingPrefs.push(op);
+    state.togglePending += 'autoSend' in op ? 1 : 0;
+    state.hourPending += 'sendHour' in op ? 1 : 0;
+    recomputePrefUi();
+    renderLastCard();
+    const jalankan = async () => {
+      try {
+        // Backend membaca preferensi sebagai query param (bukan body)
+        const params = [];
+        if ('autoSend' in op) params.push('auto_send=' + op.autoSend);
+        if ('sendHour' in op && op.sendHour != null) params.push('report_send_hour=' + op.sendHour);
+        const res = await Api.put('/reports/preferences?' + params.join('&'));
+        if (res?.success === false) throw new Error(res.message || 'request rejected');
+        if ('autoSend' in op) state.confirmedAutoSend = op.autoSend;
+        if ('sendHour' in op) state.confirmedSendHour = op.sendHour;
+        state.pendingPrefs = state.pendingPrefs.filter(o => o !== op);
+        recomputePrefUi();
+        if (pageEpoch === state.epoch) {
+          renderLastCard();
+          // Toast hanya dari op terakhir; op lama yang disalip klik
+          // berikutnya tidak perlu mengumumkan hasil antaranya.
+          if (!state.pendingPrefs.some(o => o.id > op.id)) {
+            toast(successMsg, { type: 'success' });
+          }
+        }
+      } catch (e) {
+        state.pendingPrefs = state.pendingPrefs.filter(o => o !== op);
+        recomputePrefUi();
+        if (pageEpoch === state.epoch) {
+          renderLastCard();
+          if (!state.pendingPrefs.some(o => o.id > op.id)) {
+            toast('Failed to save preferences: ' + (e.message || e), { type: 'error' });
+          }
+        }
+      } finally {
+        state.togglePending -= 'autoSend' in op ? 1 : 0;
+        state.hourPending -= 'sendHour' in op ? 1 : 0;
+      }
+    };
+    // Serial: PUT berikutnya baru dikirim setelah yang ini selesai,
+    // jadi server tidak bisa menerima urutan terbalik dari klik user.
+    state.prefQueue = state.prefQueue.then(jalankan, jalankan);
+  }
+
+  function toggleAutoSend() {
+    // Belum termuat: jangan toggle dari nilai default. Klik beruntun
+    // saat saving tidak diblokir savingPrefs — antrean pending di atas
+    // yang menjamin urutan & rollback-nya.
+    if (!state.prefsLoaded) return;
+    state.toggleEpoch++;
+    const val = !state.autoSend;
+    const op = { autoSend: val };
+    if (val) {
+      // PUT menyalakan ikut mengirim jam (default 7 bila belum ada),
+      // jadi hourEpoch selalu naik: GET /reports/last yang mulai
+      // sebelum toggle-on membawa snapshot jam lama dan tidak boleh
+      // menimpa jam yang baru saja dikonfirmasi PUT ini.
+      const hour = state.sendHour != null ? state.sendHour : 7;
+      state.hourEpoch++;
+      op.sendHour = hour;
+    }
+    enqueuePref(op, state.epoch, val ? 'Auto-send enabled' : 'Auto-send disabled');
+  }
+
+  function saveSendHour(hourEl) {
+    if (!state.prefsLoaded) return;
     const val = parseInt(hourEl.value, 10);
     if (!Number.isInteger(val) || val < 0 || val > 23) {
       toast('Send hour must be between 00:00 and 23:00', { type: 'error' });
       renderLastCard();
       return;
     }
-    const prev = state.sendHour;
-    state.sendHour = val;
-    state.savingPrefs = true;
-    try {
-      const res = await Api.put('/reports/preferences?report_send_hour=' + val);
-      if (res?.success === false) throw new Error(res.message || 'request rejected');
-      toast('Send hour: ' + String(val).padStart(2, '0') + ':00', { type: 'success' });
-    } catch (e) {
-      state.sendHour = prev;
-      toast('Failed to save hour: ' + (e.message || e), { type: 'error' });
-    } finally {
-      state.savingPrefs = false;
-      renderLastCard();
-    }
+    state.hourEpoch++;
+    enqueuePref({ sendHour: val }, state.epoch,
+      'Send hour: ' + String(val).padStart(2, '0') + ':00');
   }
 
   async function generateReport() {
@@ -371,12 +445,14 @@ export function render() {
       toast('Choose a valid report period', { type: 'error' });
       return;
     }
+    const pageEpoch = state.epoch;
     state.generating = true;
     renderGenerateCard();
 
     try {
       // since_hours juga query param di backend; body dikirim untuk parity Flutter
       const res = await Api.post('/reports/generate?since_hours=' + state.sinceHours, { since_hours: state.sinceHours });
+      if (pageEpoch !== state.epoch) return;
       if (res?.success) {
         const cats = res.reports || [];
         const fileCount = cats.reduce((n, c) => n + ((c.files || []).length), 0);
@@ -389,10 +465,13 @@ export function render() {
         toast('Failed to generate report', { type: 'error' });
       }
     } catch (err) {
+      if (pageEpoch !== state.epoch) return;
       toast('Error: ' + (err.message || err), { type: 'error' });
     } finally {
-      state.generating = false;
-      renderGenerateCard();
+      if (pageEpoch === state.epoch) {
+        state.generating = false;
+        renderGenerateCard();
+      }
     }
   }
 
@@ -400,10 +479,12 @@ export function render() {
   async function deleteReportFile(path) {
     if (!path || deletingPaths.has(path)) return;
     if (!confirm('Delete this report file?')) return;
+    const pageEpoch = state.epoch;
     deletingPaths.add(path);
     try {
       const enc = String(path).split('/').map(encodeURIComponent).join('/');
       const res = await Api.delete('/reports/files/' + enc);
+      if (pageEpoch !== state.epoch) return;
       if (res?.success) {
         toast('Report file deleted', { type: 'success' });
         loadReportFiles();
@@ -411,6 +492,7 @@ export function render() {
         toast('Failed to delete file', { type: 'error' });
       }
     } catch (e) {
+      if (pageEpoch !== state.epoch) return;
       toast('Failed to delete: ' + (e.message || e), { type: 'error' });
     } finally {
       deletingPaths.delete(path);
@@ -419,27 +501,50 @@ export function render() {
 
   // ── Data loading ──
   async function loadLastReport() {
+    const epoch = ++state.lastEpoch;
+    const pageEpoch = state.epoch;
+    // Snapshot epoch preferensi: GET yang mulai sebelum toggle/jam baru
+    // tidak boleh menimpa nilai baru itu saat kembali; status laporan
+    // terakhir tetap diperbarui.
+    const toggleEpoch = state.toggleEpoch;
+    const hourEpoch = state.hourEpoch;
+    const togglePending = state.togglePending;
+    const hourPending = state.hourPending;
+    const stale = () => epoch !== state.lastEpoch || pageEpoch !== state.epoch;
     try {
       const res = await Api.get('/reports/last');
+      if (stale()) return;
       if (!res || typeof res !== 'object') throw new Error('empty response (session may have expired)');
       state.lastReport = res;
-      state.autoSend = !!res.auto_send;
-      state.sendHour = res.report_send_hour != null ? res.report_send_hour : null;
+      if (toggleEpoch === state.toggleEpoch && !togglePending) {
+        state.confirmedAutoSend = res?.auto_send || false;
+      }
+      if (hourEpoch === state.hourEpoch && !hourPending) {
+        state.confirmedSendHour = res?.report_send_hour != null ? res.report_send_hour : null;
+      }
+      recomputePrefUi();
       state.prefsLoaded = true;
       state.prefsError = '';
     } catch (e) {
+      if (stale()) return;
+      console.error('[Reports] Failed to load last report:', e);
       state.prefsLoaded = false;
       state.prefsError = e.message || String(e);
     }
+    if (stale()) return;
     renderLastCard();
   }
 
   async function loadReportFiles() {
+    const epoch = ++state.filesEpoch;
+    const pageEpoch = state.epoch;
+    const stale = () => epoch !== state.filesEpoch || pageEpoch !== state.epoch;
     historyCard.innerHTML = '<div class="skeleton" style="height:80px;width:100%;border-radius:6px;"></div>';
     autoCard.innerHTML = '<div class="skeleton" style="height:80px;width:100%;border-radius:6px;"></div>';
 
     try {
       const res = await Api.get('/reports/files');
+      if (stale()) return;
       if (!res || !Array.isArray(res.files)) throw new Error('unexpected response (session may have expired)');
       const groups = res.files;
       // Pisahkan per sumber; file lama tanpa penanda tetap "manual".
@@ -451,10 +556,25 @@ export function render() {
       renderHistory();
       renderAutoHistory();
     } catch (e) {
+      if (stale()) return;
       historyCard.innerHTML = '<div class="empty" style="padding:var(--s-4);color:var(--c-danger);"><p>Failed to load history: ' + escapeHtml(e.message || e) + '</p></div>';
       autoCard.innerHTML = '<div class="empty" style="padding:var(--s-4);color:var(--c-danger);"><p>Failed to load auto-send history.</p></div>';
     }
   }
+
+  let cleaned = false;
+  container._cleanup = () => {
+    if (cleaned) return; // router memanggil destroy() lalu _cleanup
+    cleaned = true;
+    state.epoch++;
+    state.lastEpoch++;
+    state.filesEpoch++;
+    state.toggleEpoch++;
+    state.hourEpoch++;
+    state.generating = false;
+    if (activeCleanup === container._cleanup) activeCleanup = null;
+  };
+  activeCleanup = container._cleanup;
 
   // Init
   renderGenerateCard();
@@ -465,5 +585,5 @@ export function render() {
 }
 
 export function destroy() {
-  // Cleanup handled per-render
+  if (activeCleanup) activeCleanup();
 }
