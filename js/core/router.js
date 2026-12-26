@@ -7,6 +7,29 @@ import { showLogin } from '../pages/login-modal.js';
 
 const moduleCache = new Map();
 let currentPageModule = null;
+// Epoch navigasi: hanya navigasi terakhir yang boleh menyentuh DOM/store.
+// Tanpa ini, checkAccess/loader yang lambat dari klik lama bisa menimpa
+// halaman yang lebih baru (dan cleanup halaman baru ikut terpanggil).
+let navEpoch = 0;
+let currentFullPath = null;
+let routerStarted = false;
+
+/* Bersihkan halaman aktif tepat sekali. Referensi dilepas SEBELUM
+   callback jalan agar cleanup yang memicu navigasi/cleanup ulang tidak
+   memanggilnya dua kali; satu callback yang melempar tidak boleh
+   menggagalkan callback berikutnya. Kontrak halaman: _cleanup pada
+   elemen hasil render, dan/atau ekspor modul destroy(). */
+function cleanupCurrentPage(app) {
+  const mod = currentPageModule;
+  const pageCleanup = app._cleanup;
+  currentPageModule = null;
+  currentFullPath = null;
+  app._cleanup = null;
+  for (const fn of new Set([mod?.destroy, pageCleanup])) {
+    if (typeof fn !== 'function') continue;
+    try { fn(); } catch (e) { console.error('[Router] Page cleanup error:', e); }
+  }
+}
 
 const PUBLIC_ROUTES = new Set([
   '/',
@@ -147,6 +170,8 @@ async function checkAccess(path) {
 export async function navigate(path, push = true) {
   const app = $('#page-root');
   if (!app) return;
+  const epoch = ++navEpoch;
+  const isCurrent = () => epoch === navEpoch;
 
   // Dukungan query di hash: '#/saham/index?id=3' -> rute '/saham/index'
   // + store.routeQuery = 'id=3' untuk dibaca halaman. URL lengkap tetap
@@ -162,6 +187,7 @@ export async function navigate(path, push = true) {
 
   // Check access before proceeding
   const { allowed, reason } = await checkAccess(path);
+  if (!isCurrent()) return; // sudah disalip navigasi yang lebih baru
   if (!allowed) {
     if (reason === 'login_required') {
       // Show login modal directly (no page redirect)
@@ -170,6 +196,7 @@ export async function navigate(path, push = true) {
       showLogin();
       return;
     } else {
+      cleanupCurrentPage(app);
       app.innerHTML = `<div class="empty"><div class="empty__title">Access Restricted</div><div class="empty__desc">${reason}</div></div>`;
       return;
     }
@@ -181,16 +208,10 @@ export async function navigate(path, push = true) {
     existingModal.remove();
   }
 
-  // Cleanup previous page module
-  if (currentPageModule) {
-    if (typeof currentPageModule.destroy === 'function') {
-      currentPageModule.destroy();
-    }
-    if (app._cleanup) {
-      app._cleanup();
-      app._cleanup = null;
-    }
-  }
+  // Cleanup previous page module (juga bila modulnya gagal dimuat
+  // sebelumnya tetapi _cleanup sempat terpasang)
+  cleanupCurrentPage(app);
+  if (!isCurrent()) return; // cleanup memicu navigasi lain yang menang
 
   app.innerHTML = '';
   const skeleton = document.createElement('div');
@@ -202,6 +223,7 @@ export async function navigate(path, push = true) {
   try {
     const mod = moduleCache.has(path) ? moduleCache.get(path) : await loader();
     if (!moduleCache.has(path)) moduleCache.set(path, mod);
+    if (!isCurrent()) return; // loader lambat kalah dari navigasi baru
     currentPageModule = mod;
     app.innerHTML = '';
     store.routeQuery = query;
@@ -216,9 +238,11 @@ export async function navigate(path, push = true) {
       console.warn('[Router] Page render returned null or no render function');
     }
     store.currentPage = path;
+    currentFullPath = fullPath;
     if (push) window.location.hash = fullPath;
     window.scrollTo(0, 0);
   } catch (err) {
+    if (!isCurrent()) return;
     console.error('[Router] Page load error:', err);
     const wrap = document.createElement('div');
     wrap.className = 'empty';
@@ -237,6 +261,8 @@ export async function navigate(path, push = true) {
 }
 
 export async function initRouter() {
+  if (routerStarted) return; // listener hashchange tidak boleh menumpuk
+  routerStarted = true;
   // Restore saved session on startup (mirrors Flutter's _client.loadSession())
   await loadSession();
   if (store.token) {
@@ -245,6 +271,13 @@ export async function initRouter() {
 
   const tanganiRute = () => {
     const h = location.hash.slice(1) || '/';
+    // navigate() sendiri menulis hash setelah render; hashchange dari
+    // tulisan itu bukan navigasi baru — tanpa penjaga ini halaman
+    // dirender (dan dimuat datanya) dua kali.
+    const qIdx = h.indexOf('?');
+    const normalized = normalizePath(qIdx >= 0 ? h.slice(0, qIdx) : h)
+      + (qIdx >= 0 ? h.slice(qIdx) : '');
+    if (normalized === currentFullPath) return;
     navigate(h, false);
   };
   window.addEventListener('hashchange', tanganiRute);
