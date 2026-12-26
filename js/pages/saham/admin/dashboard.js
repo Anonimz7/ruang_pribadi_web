@@ -22,6 +22,9 @@ export function render() {
     logsEpoch: 0,
     statsEpoch: 0,
     statusEpoch: 0,
+    // Epoch bersama penulis scraperRunning (WS, Run, REST): snapshot REST
+    // yang mulai sebelum event WS tidak boleh menimpa status WS itu.
+    scraperEpoch: 0,
   };
 
   const container = createEl('div', { class: 'admin-dashboard' }, []);
@@ -248,11 +251,16 @@ export function render() {
     renderRunBtn();
     runBtn.addEventListener('click', async () => {
       const pageEpoch = state.epoch;
+      const scraperEpoch = state.scraperEpoch;
       try {
         const res = await Api.post('/admin/scraper/run');
         if (pageEpoch !== state.epoch) return;
         if (res?.success) {
-          state.scraperRunning = true;
+          // Event WS selama POST lebih baru daripada respons ini.
+          if (scraperEpoch === state.scraperEpoch) {
+            state.scraperEpoch++;
+            state.scraperRunning = true;
+          }
           renderRunBtn();
           renderDashboard();
           toast('Scraper started', { type: 'success' });
@@ -359,12 +367,17 @@ export function render() {
   async function loadSystemStatus() {
     const epoch = ++state.statusEpoch;
     const pageEpoch = state.epoch;
+    const scraperEpoch = state.scraperEpoch;
     const stale = () => epoch !== state.statusEpoch || pageEpoch !== state.epoch;
     try {
       const res = await Api.get('/admin/system-status');
       if (stale()) return;
       state.systemStatus = res;
-      state.scraperRunning = !!res?.scraper_active;
+      // Hanya field scraper yang kalah dari WS/Run yang lebih baru;
+      // sisa status tetap diterapkan agar halaman tidak stuck skeleton.
+      if (scraperEpoch === state.scraperEpoch) {
+        state.scraperRunning = !!res?.scraper_active;
+      }
     } catch (e) {
       if (stale()) return;
       state.systemStatus = null;
@@ -380,6 +393,7 @@ export function render() {
     state.logsEpoch++;
     state.statsEpoch++;
     state.statusEpoch++;
+    state.scraperEpoch++;
     state.logsLoading = false;
     if (state.ws) {
       // Lepas handler dulu: pesan yang sudah antre tidak boleh toast/render.
@@ -400,9 +414,11 @@ export function render() {
     onMessage: (data) => {
       if (wsEpoch !== state.epoch) return;
       if (data.type === 'scraper-status') {
+        state.scraperEpoch++; // REST yang sedang jalan jadi basi untuk field ini
         state.scraperRunning = data.status === 'running';
         renderDashboard();
       } else if (data.type === 'scraper-complete') {
+        state.scraperEpoch++;
         state.scraperRunning = false;
         loadStats();
         loadSystemStatus();
