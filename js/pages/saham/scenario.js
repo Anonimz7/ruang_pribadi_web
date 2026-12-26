@@ -39,18 +39,18 @@ let scRootEl = null;
 let scRefs = {};
 
 function fmtPct(v, digits = 2) {
-  if (v == null || Number.isNaN(Number(v))) return '-';
+  if (v == null || v === '' || !Number.isFinite(Number(v))) return '-';
   return `${Number(v).toFixed(digits)}%`;
 }
 
 function fmtBeta(v) {
-  if (v == null || Number.isNaN(Number(v))) return '-';
+  if (v == null || v === '' || !Number.isFinite(Number(v))) return '-';
   const n = Number(v);
   return (n >= 0 ? '+' : '') + n.toFixed(3);
 }
 
 function fmtSignedPct(v, digits = 0) {
-  if (v == null || Number.isNaN(Number(v))) return '-';
+  if (v == null || v === '' || !Number.isFinite(Number(v))) return '-';
   const n = Number(v);
   return (n >= 0 ? '+' : '') + n.toFixed(digits) + '%';
 }
@@ -101,21 +101,30 @@ function segmentedControl(options, current, onChange) {
 async function loadFactors() {
   try {
     const res = await Api.get('/scenario/factors');
-    scState.factors = (res && res.factors) || [];
-    renderFactorList();
+    if (!res || !Array.isArray(res.factors)) throw new Error('unexpected response (session may have expired)');
+    scState.factors = res.factors;
+    scState.factorsError = '';
   } catch (e) {
-    toast('Failed to load factors: ' + (e.message || e), 'danger');
+    scState.factors = [];
+    scState.factorsError = e.message || String(e);
+    toast('Failed to load factors: ' + scState.factorsError, 'danger');
   }
+  renderFactorList();
 }
 
 async function loadIndices() {
   try {
     const res = await Api.get('/index-saham');
-    scState.indices = Array.isArray(res) ? res : (res && res.indices) || [];
-    renderIndexSelect();
+    const list = Array.isArray(res) ? res : res?.indices;
+    if (!Array.isArray(list)) throw new Error('unexpected response (session may have expired)');
+    scState.indices = list;
+    scState.indicesError = '';
   } catch (e) {
-    toast('Failed to load indices: ' + (e.message || e), 'danger');
+    scState.indices = [];
+    scState.indicesError = e.message || String(e);
+    toast('Failed to load indices: ' + scState.indicesError, 'danger');
   }
+  renderIndexSelect();
 }
 
 /* Saran mode SUB-SECTOR: single stock -> /suggest(ticker); index ->
@@ -134,12 +143,14 @@ async function suggestFactors() {
       const idx = await Api.get(`/index-saham/${id}`);
       const members = (idx && idx.members) || [];
       const tickers = members.map((m) => m.ticker).filter(Boolean);
+      let failed = 0;
       const results = await Promise.all(
         tickers.map((t) => Api.post('/scenario/suggest', { ticker: t })
-          .catch(() => null)));
+          .catch(() => { failed++; return null; })));
       results.forEach((res) => {
         (res?.suggested_factors || []).forEach((k) => keys.add(k));
       });
+      if (failed) toast(`Factor suggestions failed for ${failed} of ${tickers.length} constituents; suggestions may be incomplete.`, 'warn');
     }
   } catch (e) {
     toast('Failed to suggest factors: ' + (e.message || e), 'danger');
@@ -151,7 +162,7 @@ async function suggestFactors() {
 async function runSuggest() {
   const keys = await suggestFactors();
   if (!keys.size) {
-    toast('Tidak ada saran faktor untuk target ini.', 'danger');
+    toast('Tidak ada saran faktor untuk target ini.', 'warn');
     return;
   }
   Object.entries(scRefs.factorRows || {}).forEach(([k, row]) => {
@@ -202,10 +213,11 @@ function collectFactors() {
   for (const f of scState.factors) {
     const row = scRefs.factorRows?.[f.key];
     if (!row || !row.check.checked) continue;
-    const pct = parseFloat(row.pct.value);
+    const pct = row.pct.value.trim() === '' ? NaN : Number(row.pct.value);
     // Dicentang tapi 0%/kosong = tidak ada efek; jangan diam-diam
     // diikutkan, laporkan sebagai zero.
-    if (Number.isNaN(pct) || pct === 0) { zero.push(f.display_name); continue; }
+    if (!Number.isFinite(pct) || pct === 0) { zero.push(f.display_name); continue; }
+    if (pct < -100 || pct > 1000) { zero.push(`${f.display_name} (di luar -100%..1000%)`); continue; }
     out.push({ key: f.key, total_change_pct: pct });
   }
   return { factors: out, zero };
@@ -214,11 +226,11 @@ function collectFactors() {
 function collectTarget() {
   if (scState.targetKind === 'index') {
     const id = Number(scRefs.indexSelect?.value);
-    if (!id) return null;
+    if (!Number.isInteger(id) || id <= 0) return null;
     return { index_id: id };
   }
   const t = (scRefs.tickerInput?.value || '').trim().toUpperCase();
-  if (!t) return null;
+  if (!/^[A-Z0-9.\-]{1,10}$/.test(t)) return null;
   return { tickers: [t] };
 }
 
@@ -248,15 +260,23 @@ async function runScenario(preset) {
     if (collected.zero.length) {
       toast(`${collected.zero.join(', ')} 0% — tidak diikutkan (tidak ada efek).`, 'warn');
     }
-    horizon = parseInt(scRefs.horizonInput?.value, 10) || 6;
+    horizon = Number(scRefs.horizonInput?.value);
+    if (!Number.isInteger(horizon) || horizon < 1 || horizon > 60) {
+      toast('Jangka waktu harus bilangan bulat 1–60 bulan.', 'danger');
+      return;
+    }
   }
-  const nSims = parseInt(scRefs.simsInput?.value, 10) || 1000;
+  const nSims = Number(scRefs.simsInput?.value);
+  if (!Number.isInteger(nSims) || nSims < 1 || nSims > 10000) {
+    toast('Jumlah simulasi harus bilangan bulat 1–10000.', 'danger');
+    return;
+  }
   scState.running = true;
   renderRunState();
   try {
     const body = { ...target, factors, horizon_months: horizon, n_sims: nSims, seed: 42 };
     const res = await Api.post('/scenario/run', body);
-    if (!res) return; // 401 -> auto-logout
+    if (!res || res.success === false) throw new Error(res?.message || 'empty response (session may have expired)');
     scState.result = res;
     renderResult();
   } catch (e) {
@@ -274,7 +294,8 @@ function renderIndexSelect() {
   if (!sel) return;
   sel.innerHTML = '';
   if (!scState.indices.length) {
-    sel.appendChild(createEl('option', { value: '' }, ['(no indices)']));
+    sel.appendChild(createEl('option', { value: '' },
+      [scState.indicesError ? '(failed to load indices)' : '(no indices)']));
     return;
   }
   scState.indices.forEach((ix) => {
@@ -291,6 +312,11 @@ function renderFactorList() {
   if (!wrap) return;
   wrap.innerHTML = '';
   scRefs.factorRows = {};
+  if (!scState.factors.length) {
+    wrap.appendChild(createEl('p', { style: { fontSize: 'var(--text-sm)', color: scState.factorsError ? 'var(--c-danger)' : 'var(--c-text-3)' } },
+      [scState.factorsError ? `Failed to load factors: ${scState.factorsError}` : 'No factors available.']));
+    return;
+  }
   scState.factors.forEach((f) => {
     const row = createEl('div', {
       class: 'scenario-page__factor-row',
