@@ -57,7 +57,7 @@ const PERIODS = [30, 60, 90, 180, 365];
 
 /* ─── State ─── */
 const marketState = {
-  days: 30, loading: false, data: null, charts: [], loadEpoch: 0, loadError: '', partialErrors: [],
+  days: 30, loading: false, data: null, charts: [], loadEpoch: 0, screenerEpoch: 0, chartEpoch: 0, loadError: '', partialErrors: [],
 };
 
 /* ─── API ─── */
@@ -306,7 +306,13 @@ function renderMarket() {
   el.appendChild(buildScreenerSection());
 
   // Mount charts
-  requestAnimationFrame(() => mountMarketCharts(asp, mwi, marketData));
+  const chartEpoch = ++marketState.chartEpoch;
+  const root = marketRootEl;
+  requestAnimationFrame(() => {
+    if (chartEpoch === marketState.chartEpoch && marketRootEl === root) {
+      mountMarketCharts(asp, mwi, marketData);
+    }
+  });
 }
 
 function buildScreenerSection() {
@@ -348,6 +354,10 @@ function buildScreenerSection() {
   let screening = false;
   const run = async () => {
     if (screening) return;
+    const epoch = ++marketState.screenerEpoch;
+    const loadEpoch = marketState.loadEpoch;
+    const stale = () => epoch !== marketState.screenerEpoch
+      || loadEpoch !== marketState.loadEpoch || !marketRootEl;
     const num = id => { const v = wrap.querySelector(id).value.trim(); return v === '' ? null : Number(v); };
     const fields = [
       ['#scr-roe', 'ROE min', -1000, 1000], ['#scr-yoy', 'Profit YoY min', -1000, 10000],
@@ -376,6 +386,7 @@ function buildScreenerSection() {
     result.textContent = 'Screening…';
     try {
       const res = await Api.get('/idx/market/screener', params);
+      if (stale()) return;
       const d = res?.data || res;
       if (!d || !Array.isArray(d.items)) throw new Error('unexpected response');
       const items = d.items;
@@ -396,6 +407,7 @@ function buildScreenerSection() {
         result.appendChild(none);
       }
     } catch (e) {
+      if (stale()) return;
       result.textContent = 'Failed to load screener: ' + (e.message || e) + ' — try again.';
     } finally {
       screening = false;
@@ -421,13 +433,16 @@ function kpiTile(label, value, change, color) {
 
 async function mountMarketCharts(asp, mwi, marketData) {
   if (!marketRootEl) return;
+  const epoch = ++marketState.chartEpoch;
+  const root = marketRootEl;
   clearCharts();
   if (!marketData.length) return;
   try {
     await loadApexCharts();
   } catch (e) {
+    if (epoch !== marketState.chartEpoch || marketRootEl !== root) return;
     console.error('[Market] Failed to load chart library:', e);
-    marketRootEl.querySelectorAll('.market-page__chart').forEach(c => {
+    root.querySelectorAll('.market-page__chart').forEach(c => {
       c.innerHTML = `<div style="display:flex;align-items:center;justify-content:center;height:100%;color:var(--c-text-3);font-size:var(--text-sm);">
         <span style="margin-right:var(--s-2);">${icons['alert-circle']}</span> Failed to load chart library
       </div>`;
@@ -435,7 +450,8 @@ async function mountMarketCharts(asp, mwi, marketData) {
     return;
   }
 
-  const containers = marketRootEl.querySelectorAll('.market-page__chart');
+  if (epoch !== marketState.chartEpoch || marketRootEl !== root) return;
+  const containers = root.querySelectorAll('.market-page__chart');
   containers.forEach(container => {
     const type = container.dataset.chartType;
     let chart;
@@ -555,13 +571,17 @@ function buildTable(title, headers, rows) {
 
 /* ─── Cleanup ─── */
 function cleanup() {
-  clearCharts();
   marketState.loadEpoch++;
+  marketState.screenerEpoch++;
+  marketState.chartEpoch++;
+  marketState.loading = false;
+  clearCharts();
   marketRootEl = null; marketRefs = {};
 }
 
 /* ─── Export render ─── */
 export function render() {
+  cleanup();
   marketState.days = 30; marketState.loading = false; marketState.data = null; marketState.charts = []; marketState.loadError = ''; marketState.partialErrors = [];
   marketRootEl = createEl('div', { class: 'market-page', style: { maxWidth: '900px', margin: '0 auto', padding: 'var(--s-4)' } });
   marketRefs = {};
