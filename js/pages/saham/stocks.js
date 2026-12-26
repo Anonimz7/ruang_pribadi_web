@@ -101,7 +101,7 @@ function remarksSegmentsHtml(segments, fallback) {
 
 async function fetchRemarksHistory(ticker) {
   if (stockState.remarksHistory[ticker]) return stockState.remarksHistory[ticker];
-  const res = await Api.get(`/idx/stocks/${encodeURIComponent(ticker)}/remarks-history`, { limit: 500 });
+  const res = await Api.get(`/idx/stocks/${ticker}/remarks-history`, { limit: 500 });
   stockState.remarksHistory[ticker] = (res && Array.isArray(res.items))
     ? res
     : { ticker, count: 0, items: [] };
@@ -191,8 +191,10 @@ function wireRemarksHistory(card, ticker) {
       if (epoch !== stockState.loadEpoch || !stockRootEl) return;
       console.error('[Stocks] remarks history error:', e);
       res = null;
-      list.innerHTML = '<div style="font-size:var(--text-xs);color:var(--c-danger);">Failed to load remarks history. Close and reopen to retry.</div>';
-      toast('Failed to load remarks history: ' + (e.message || e), 'danger');
+      list.innerHTML = '';
+      list.style.display = 'none';
+      btn.remove();
+      toast('Failed to load remarks history', 'danger');
     }
   });
 }
@@ -204,9 +206,8 @@ const COMPARE_COLORS = ['#00A86B', '#5B8FF9', '#F6903D', '#E86452', '#9270CA', '
 /* ─── Formatters ─── */
 
 function fullDate(dateStr) {
-  if (!dateStr) return '-';
   const d = new Date(dateStr);
-  if (isNaN(d)) return String(dateStr);
+  if (isNaN(d)) return dateStr;
   const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   return `${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()}`;
 }
@@ -367,7 +368,6 @@ const stockState = {
   shareHolders: null,
   financials: null,
   compareMode: false, compareTickers: [], compareData: {}, compareLoading: false,
-  searchError: '', loadError: '', partialErrors: [],
   charts: [],
   remarksHistory: {}, // cache riwayat remarks per ticker (diambil sekali)
 };
@@ -377,13 +377,11 @@ async function jalankanPencarian(q) {
   const epoch = ++stockState.searchEpoch;
   if (!q.trim()) {
     stockState.searchResults = [];
-    stockState.searchError = '';
     stockState.searching = false;
     renderSearchDropdown();
     return;
   }
   stockState.searching = true;
-  stockState.searchError = '';
   renderSearchDropdown();
   try {
     const res = await Api.get('/idx/stocks', { q, limit: 8 });
@@ -393,14 +391,11 @@ async function jalankanPencarian(q) {
       list = res;
     } else if (res && Array.isArray(res.stocks)) {
       list = res.stocks;
-    } else {
-      throw new Error('unexpected response (session may have expired)');
     }
     stockState.searchResults = list.map(d => new StockListItem(d));
-  } catch (e) {
+  } catch (_) {
     if (epoch !== stockState.searchEpoch) return;
     stockState.searchResults = [];
-    stockState.searchError = e.message || String(e);
   }
   if (epoch !== stockState.searchEpoch) return;
   stockState.searching = false;
@@ -408,14 +403,9 @@ async function jalankanPencarian(q) {
 }
 
 async function loadAnalysis(ticker, { keepCompare = false } = {}) {
-  const t = String(ticker || '').trim().toUpperCase();
-  if (!/^[A-Z0-9.\-]{1,10}$/.test(t)) {
-    toast('Enter a valid ticker', 'danger');
-    return;
-  }
-  if (!PERIODS.includes(stockState.days)) stockState.days = 30;
   // Epoch: drop results from loads superseded by navigation or a newer load.
   const epoch = ++stockState.loadEpoch;
+  const t = ticker.toUpperCase();
   stockState.loading = true; stockState.searchResults = []; stockState.selectedTicker = t;
   stockState.analysis = null;
   stockState.foreignPos = null;
@@ -439,44 +429,37 @@ async function loadAnalysis(ticker, { keepCompare = false } = {}) {
   stockState._searchDebounce = null;
   stockState.searchEpoch++; // hasil pencarian lama tidak boleh membuka lagi
   stockState.searching = false;
-  stockState.loadError = '';
-  stockState.partialErrors = [];
   renderStatusPencarian();
-  const partial = [];
-  const optional = (label, p) => p.catch(() => { partial.push(label); return null; });
   const isCurrent = () => epoch === stockState.loadEpoch;
   try {
-    const res = await Api.get(`/idx/stocks/${encodeURIComponent(t)}/analysis`, { days: stockState.days });
+    const res = await Api.get(`/idx/stocks/${t}/analysis`, { days: stockState.days });
     if (!isCurrent()) return;
-    if (!res || typeof res !== 'object') throw new Error('empty response (session may have expired)');
     stockState.analysis = new StockAnalysis(res);
-    const fp = await optional('foreign position', Api.get(`/idx/stocks/${encodeURIComponent(t)}/foreign-position`, { bucket: stockState.days }));
+    const fp = await Api.get(`/idx/stocks/${t}/foreign-position`, { bucket: stockState.days }).catch(() => null);
     if (!isCurrent()) return;
     stockState.foreignPos = (fp && (fp.data || fp)) || null;
-    const fo = await optional('foreign ownership', Api.get(`/idx/stocks/${encodeURIComponent(t)}/foreign-ownership`));
+    const fo = await Api.get(`/idx/stocks/${t}/foreign-ownership`).catch(() => null);
     if (!isCurrent()) return;
     stockState.foreignOwn = (fo && (fo.data || fo)) || null;
-    const fa = await optional('anchored ownership', Api.get(`/idx/stocks/${encodeURIComponent(t)}/foreign-ownership-anchored`));
+    const fa = await Api.get(`/idx/stocks/${t}/foreign-ownership-anchored`).catch(() => null);
     if (!isCurrent()) return;
     stockState.foreignAnchor = (fa && (fa.data || fa)) || null;
-    const ft = await optional('ownership by type', Api.get(`/idx/stocks/${encodeURIComponent(t)}/ownership-by-type`));
+    const ft = await Api.get(`/idx/stocks/${t}/ownership-by-type`).catch(() => null);
     if (!isCurrent()) return;
     stockState.foreignTypes = (ft && (ft.data || ft)) || null;
-    const sh = await optional('share holders', Api.get(`/idx/stocks/${encodeURIComponent(t)}/share-holders`));
+    const sh = await Api.get(`/idx/stocks/${t}/share-holders`).catch(() => null);
     if (!isCurrent()) return;
     stockState.shareHolders = (sh && (sh.data || sh)) || null;
-    const fin = await optional('financials', Api.get(`/idx/stocks/${encodeURIComponent(t)}/financials`));
+    const fin = await Api.get(`/idx/stocks/${t}/financials`).catch(() => null);
     if (!isCurrent()) return;
     stockState.financials = (fin && (fin.data || fin)) || null;
-    stockState.partialErrors = partial;
     for (const ct of [...stockState.compareTickers]) {
       await refreshCompare(ct, epoch);
       if (!isCurrent()) return;
     }
   } catch (e) {
     if (!isCurrent()) return;
-    stockState.loadError = e.message || String(e);
-    toast('Failed to load analysis: ' + stockState.loadError, 'danger');
+    toast('Failed to load analysis: ' + (e.message || e), 'danger');
     console.error('[Stocks] Analysis error:', e);
   } finally {
     if (epoch === stockState.loadEpoch) {
@@ -504,9 +487,8 @@ async function addCompare(ticker) {
   stockState.compareLoading = true;
   renderCompareBar();
   try {
-    const res = await Api.get(`/idx/stocks/${encodeURIComponent(t)}/analysis`, { days: stockState.days });
+    const res = await Api.get(`/idx/stocks/${t}/analysis`, { days: stockState.days });
     if (!isCurrent()) return;
-    if (!res || typeof res !== 'object') throw new Error('empty response (session may have expired)');
     const analysis = new StockAnalysis(res);
     if (!analysis.data.length) { toast('No data for ' + t, 'warn'); return; }
     if (!stockState.compareTickers.includes(t)) stockState.compareTickers.push(t);
@@ -532,15 +514,12 @@ async function refreshCompare(ticker, loadEpoch = stockState.loadEpoch) {
   if (!stockState.compareTickers.includes(t)) return;
   const epoch = stockState.compareEpoch;
   try {
-    const res = await Api.get(`/idx/stocks/${encodeURIComponent(t)}/analysis`, { days: stockState.days });
+    const res = await Api.get(`/idx/stocks/${t}/analysis`, { days: stockState.days });
     if (epoch !== stockState.compareEpoch || loadEpoch !== stockState.loadEpoch) return;
     if (!stockState.compareTickers.includes(t)) return;
-    if (!res || typeof res !== 'object') throw new Error('empty response');
     const analysis = new StockAnalysis(res);
     if (analysis.data.length) stockState.compareData[t] = analysis.data.map(d => ({...d}));
-  } catch (e) {
-    toast(`Failed to refresh comparison for ${t}: ${e.message || e}`, 'warn');
-  }
+  } catch (_) {}
 }
 
 function removeCompare(ticker) {
@@ -657,18 +636,7 @@ function renderSearchDropdown() {
     dd.innerHTML = `<div style="padding:var(--s-4);text-align:center;font-size:var(--text-sm);color:var(--c-text-3);">Searching…</div>`;
     return;
   }
-  if (stockState.searchError) {
-    dd.style.display = 'block';
-    dd.innerHTML = `<div style="padding:var(--s-4);text-align:center;font-size:var(--text-sm);color:var(--c-danger);">Search failed: ${escapeHtml(stockState.searchError)}</div>`;
-    return;
-  }
-  if (!stockState.searchResults.length) {
-    if (stockState.searchTerm.trim()) {
-      dd.style.display = 'block';
-      dd.innerHTML = '<div style="padding:var(--s-4);text-align:center;font-size:var(--text-sm);color:var(--c-text-3);">No results</div>';
-    } else { dd.style.display = 'none'; dd.innerHTML = ''; }
-    return;
-  }
+  if (!stockState.searchResults.length) { dd.style.display = 'none'; dd.innerHTML = ''; return; }
   dd.style.display = 'block';
   dd.innerHTML = stockState.searchResults.map(s => {
     const sectorBadge = s.sector ? StockSectorBadge(s.sector, true) : null;
@@ -775,8 +743,7 @@ function showCompareModal() {
       try {
         const res = await Api.get('/idx/stocks', { q, limit: 8 });
         if (epoch !== modalEpoch) return;
-        if (!Array.isArray(res) && !Array.isArray(res?.stocks)) throw new Error('unexpected response');
-        let list = Array.isArray(res) ? res : res.stocks;
+        let list = Array.isArray(res) ? res : (res?.stocks || []);
         const items = list.map(d => new StockListItem(d));
         if (!items.length) { resultsEl.innerHTML = '<div style="padding:var(--s-4);text-align:center;color:var(--c-text-3);font-size:var(--text-sm);">No results</div>'; return; }
         resultsEl.innerHTML = items.map(s => {
@@ -825,11 +792,7 @@ function renderAnalysis() {
     stockRootEl.appendChild(el);
   }
   if (!stockState.analysis) {
-    el.innerHTML = `<div class="card" style="padding:var(--s-6);text-align:center;margin-top:var(--s-4);">
-      <div style="font-size:var(--text-sm);color:${stockState.loadError ? 'var(--c-danger)' : 'var(--c-text-3)'};">${stockState.loadError ? 'Failed to load analysis: ' + escapeHtml(stockState.loadError) : 'Search for a stock to see its analysis'}</div>
-      ${stockState.loadError && stockState.selectedTicker ? '<button type="button" class="btn btn--secondary btn--sm stocks-page__retry" style="margin-top:var(--s-3);">Retry</button>' : ''}
-    </div>`;
-    el.querySelector('.stocks-page__retry')?.addEventListener('click', () => loadAnalysis(stockState.selectedTicker));
+    el.innerHTML = `<div class="card" style="padding:var(--s-6);text-align:center;margin-top:var(--s-4);"><div style="font-size:var(--text-sm);color:var(--c-text-3);">Search for a stock to see its analysis</div></div>`;
     clearCharts();
     if (stockRefs.compareBar) { stockRefs.compareBar.remove(); stockRefs.compareBar = null; }
     return;
@@ -847,10 +810,6 @@ function renderAnalysis() {
   }));
 
   el.innerHTML = '';
-  if (stockState.partialErrors.length) {
-    el.appendChild(createEl('div', { class: 'card', style: { padding: 'var(--s-3)', marginTop: 'var(--s-4)', color: 'var(--c-warn)', fontSize: 'var(--text-sm)' } },
-      [`Some sections failed to load (${stockState.partialErrors.join(', ')}) and are missing below — this does not mean there is no data.`]));
-  }
 
   // Header
   const header = createEl('div', { class: 'card', style: { marginTop: 'var(--s-4)' } });
@@ -890,7 +849,7 @@ function renderAnalysis() {
     <div style="display:flex;gap:var(--s-2);flex-wrap:wrap;">
       ${metricCard('Total Value', formatNilaiSingkat(s.totalValue), '#F6903D')}
       ${metricCard('Total Vol', formatNilaiSingkat(s.totalVolume), '#6DC8EC')}
-      ${metricCard('Avg BII', s.avgBiiScore == null || !Number.isFinite(Number(s.avgBiiScore)) ? '-' : Number(s.avgBiiScore).toFixed(1), '#7B61FF')}
+      ${metricCard('Avg BII', s.avgBiiScore.toFixed(1), '#7B61FF')}
     </div>`;
   el.appendChild(metrics);
 
@@ -1422,7 +1381,6 @@ export function render() {
     searchTerm: '', searchResults: [], searching: false,
     selectedTicker: '', days: 30, analysis: null, loading: false,
     compareMode: false, compareTickers: [], compareData: {}, compareLoading: false,
-    searchError: '', loadError: '', partialErrors: [],
     charts: [],
   });
   stockRootEl = createEl('div', { class: 'stocks-page', style: { maxWidth: '900px', margin: '0 auto', padding: 'var(--s-4)' } });
