@@ -78,7 +78,10 @@ export function render() {
     epoch: 0,
     lastEpoch: 0,
     filesEpoch: 0,
-    prefEpoch: 0,
+    // Epoch terpisah per preferensi: ganti jam tidak membatalkan
+    // rollback toggle yang gagal (dan sebaliknya).
+    toggleEpoch: 0,
+    hourEpoch: 0,
   };
 
   function loadCollapsed() {
@@ -317,12 +320,15 @@ export function render() {
 
   // ── Actions ──
   async function toggleAutoSend() {
-    const epoch = ++state.prefEpoch;
+    const epoch = ++state.toggleEpoch;
     const pageEpoch = state.epoch;
-    const stale = () => epoch !== state.prefEpoch || pageEpoch !== state.epoch;
+    const stale = () => epoch !== state.toggleEpoch || pageEpoch !== state.epoch;
     const val = !state.autoSend;
     state.autoSend = val;
-    if (val && state.sendHour == null) state.sendHour = 7;
+    if (val && state.sendHour == null) {
+      state.sendHour = 7;
+      state.hourEpoch++; // jam default ini ikut dikirim; GET basi jangan menimpanya
+    }
     renderLastCard();
     try {
       // Backend membaca auto_send sebagai query param (bukan body)
@@ -340,9 +346,9 @@ export function render() {
   }
 
   async function saveSendHour(hourEl) {
-    const epoch = ++state.prefEpoch;
+    const epoch = ++state.hourEpoch;
     const pageEpoch = state.epoch;
-    const stale = () => epoch !== state.prefEpoch || pageEpoch !== state.epoch;
+    const stale = () => epoch !== state.hourEpoch || pageEpoch !== state.epoch;
     const val = parseInt(hourEl.value, 10);
     state.sendHour = val;
     try {
@@ -410,13 +416,20 @@ export function render() {
   async function loadLastReport() {
     const epoch = ++state.lastEpoch;
     const pageEpoch = state.epoch;
+    // Snapshot epoch preferensi: GET yang mulai sebelum toggle/jam baru
+    // tidak boleh menimpa nilai baru itu saat kembali; status laporan
+    // terakhir tetap diperbarui.
+    const toggleEpoch = state.toggleEpoch;
+    const hourEpoch = state.hourEpoch;
     const stale = () => epoch !== state.lastEpoch || pageEpoch !== state.epoch;
     try {
       const res = await Api.get('/reports/last');
       if (stale()) return;
       state.lastReport = res;
-      state.autoSend = res?.auto_send || false;
-      state.sendHour = res?.report_send_hour != null ? res.report_send_hour : null;
+      if (toggleEpoch === state.toggleEpoch) state.autoSend = res?.auto_send || false;
+      if (hourEpoch === state.hourEpoch) {
+        state.sendHour = res?.report_send_hour != null ? res.report_send_hour : null;
+      }
     } catch (e) {
       if (stale()) return;
       console.error('[Reports] Failed to load last report:', e);
@@ -458,7 +471,8 @@ export function render() {
     state.epoch++;
     state.lastEpoch++;
     state.filesEpoch++;
-    state.prefEpoch++;
+    state.toggleEpoch++;
+    state.hourEpoch++;
     state.generating = false;
     if (activeCleanup === container._cleanup) activeCleanup = null;
   };
