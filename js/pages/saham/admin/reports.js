@@ -30,6 +30,7 @@ export function render() {
     state.prefsLoading = true;
     try {
       const res = await Api.get('/reports/last');
+      if (!res || typeof res !== 'object') throw new Error('empty response (session may have expired)');
       state.prefs = {
         auto_send: res?.auto_send || false,
         last_report_at: res?.last_report_at || null,
@@ -63,8 +64,8 @@ export function render() {
         <div class="toggle ${state.prefs.auto_send ? 'toggle--on' : 'toggle--off'}" id="auto-send-toggle" ${prefsReady && !state.saving ? '' : 'aria-disabled="true" style="opacity:0.5;pointer-events:none;"'}></div>
       </div>
       <div style="font-size:var(--text-sm);color:var(--c-text-3);">
-        Last generated: ${state.prefs.last_report_at ? new Date(state.prefs.last_report_at).toLocaleString('en-US') : '-'}<br>
-        Last auto-send: ${state.prefs.last_auto_send_at ? new Date(state.prefs.last_auto_send_at).toLocaleString('en-US') : '-'}
+        Last generated: ${state.prefs.last_report_at && !isNaN(new Date(state.prefs.last_report_at)) ? new Date(state.prefs.last_report_at).toLocaleString('en-US') : '-'}<br>
+        Last auto-send: ${state.prefs.last_auto_send_at && !isNaN(new Date(state.prefs.last_auto_send_at)) ? new Date(state.prefs.last_auto_send_at).toLocaleString('en-US') : '-'}
       </div>
       <div style="display:flex;gap:var(--s-3);">
         <button class="btn btn--primary" id="save-prefs" ${state.saving || !prefsReady ? 'disabled' : ''}>
@@ -108,7 +109,8 @@ export function render() {
 
     try {
       const res = await Api.get('/reports/files');
-      const files = res?.files || [];
+      if (!res || !Array.isArray(res.files)) throw new Error('unexpected response (session may have expired)');
+      const files = res.files;
       renderHistory(files);
     } catch (e) {
       historyCard.innerHTML = '<div class="empty" style="padding:var(--s-4);color:var(--c-danger);"><p>Failed to load history: ' + escapeHtml(e.message || e) + '</p></div>';
@@ -133,7 +135,7 @@ export function render() {
         row.innerHTML = `
           <div>
             <div style="font-weight:500;font-size:var(--text-sm);">${escapeHtml(fname)}</div>
-            <div style="font-size:var(--text-xs);color:var(--c-text-3);">${new Date(f.generated_at || f.created_at).toLocaleString('en-US')}</div>
+            <div style="font-size:var(--text-xs);color:var(--c-text-3);">${(f.generated_at || f.created_at) && !isNaN(new Date(f.generated_at || f.created_at)) ? new Date(f.generated_at || f.created_at).toLocaleString('en-US') : '-'}</div>
           </div>
           <a href="${safeUrl(Api.getDownloadUrl('/reports/download/' + encodeURIComponent(fname)))}" class="btn btn--ghost btn--sm" title="Download">${icons['download']}</a>
         `;
