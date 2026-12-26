@@ -22,7 +22,11 @@ export function render() {
     loadError: '',
     searchTerm: '',
     searchDebounce: null,
+    epoch: 0,
+    loadEpoch: 0,
   };
+  const openModals = new Set();
+  const trackModal = (m) => { if (m) openModals.add(m); return m; };
 
   const container = createEl('div', { class: 'admin-users' }, []);
 
@@ -70,22 +74,29 @@ export function render() {
 
   // ---- Users list ----
   async function loadUsers() {
+    const epoch = ++state.loadEpoch;
+    const pageEpoch = state.epoch;
+    const stale = () => epoch !== state.loadEpoch || pageEpoch !== state.epoch;
     state.loading = true;
     renderSkeletonRows(tableWrap, { height: '56px' });
 
     try {
       const params = state.searchTerm ? { q: state.searchTerm } : undefined;
       const data = await Api.get('/admin/users', params);
+      if (stale()) return;
       if (!Array.isArray(data)) throw new Error('unexpected response (session may have expired)');
       state.users = data;
       state.loadError = '';
     } catch (e) {
+      if (stale()) return;
       state.users = [];
       state.loadError = e.message || String(e);
       toast('Failed to load users: ' + state.loadError, { type: 'error' });
     } finally {
-      state.loading = false;
-      renderTable();
+      if (!stale()) {
+        state.loading = false;
+        renderTable();
+      }
     }
   }
 
@@ -195,7 +206,7 @@ export function render() {
       </div>
     `;
 
-    const modal = createModal({ title: 'Create New User', content: form, width: '420px' });
+    const modal = trackModal(createModal({ title: 'Create New User', content: form, width: '420px' }));
     form.querySelector('#cancel').addEventListener('click', () => modal.close());
 
     let submitting = false;
@@ -216,13 +227,16 @@ export function render() {
       submitting = true;
       const submitBtn = form.querySelector('button[type="submit"]');
       if (submitBtn) submitBtn.disabled = true;
+      const pageEpoch = state.epoch;
       try {
         const res = await Api.post('/admin/users', data);
+        if (pageEpoch !== state.epoch) return;
         if (res?.success === false) throw new Error(res.message || 'request rejected');
         toast(`User ${data.username} created successfully`, { type: 'success' });
         modal.close();
         loadUsers();
       } catch (err) {
+        if (pageEpoch !== state.epoch) return;
         toast('Error: ' + (err.message || err), { type: 'error' });
       } finally {
         submitting = false;
@@ -232,15 +246,20 @@ export function render() {
   }
 
   // ---- Edit modal (tier saja) ----
+  let editEpoch = 0;
   async function openEditModal(userId) {
+    const epoch = ++editEpoch;
+    const pageEpoch = state.epoch;
     let user;
     try {
       user = await Api.get(`/admin/users/${userId}`);
       if (!user || typeof user !== 'object') throw new Error('empty response (session may have expired)');
     } catch (e) {
+      if (epoch !== editEpoch || pageEpoch !== state.epoch) return;
       toast('Failed to load user: ' + (e.message || e), { type: 'error' });
       return;
     }
+    if (epoch !== editEpoch || pageEpoch !== state.epoch) return;
 
     const isMain = user.username === MAIN_ADMIN;
     const KNOWN_TIERS = ['guest', 'member', 'premium', 'admin'];
@@ -270,11 +289,11 @@ export function render() {
       </div>
     `;
 
-    const modal = createModal({
+    const modal = trackModal(createModal({
       title: `Edit User: ${user.username}`, // judul modal dirender via textContent (A5 PR1), tanpa escape agar tidak double-escape
       content: form,
       width: '420px',
-    });
+    }));
     form.querySelector('#cancel').addEventListener('click', () => modal.close());
 
     let submitting = false;
@@ -290,15 +309,18 @@ export function render() {
       submitting = true;
       const submitBtn = form.querySelector('button[type="submit"]');
       if (submitBtn) submitBtn.disabled = true;
+      const pageEpoch = state.epoch;
       try {
         if (tier !== user.tier) {
           const res = await Api.put(`/admin/users/${userId}/tier`, { tier });
           if (res?.success === false) throw new Error(res.message || 'request rejected');
         }
+        if (pageEpoch !== state.epoch) return;
         toast('User updated successfully', { type: 'success' });
         modal.close();
         loadUsers();
       } catch (err) {
+        if (pageEpoch !== state.epoch) return;
         toast('Error: ' + (err.message || err), { type: 'error' });
       } finally {
         submitting = false;
@@ -314,7 +336,7 @@ export function render() {
       [`Are you sure you want to delete user "${user.username}"? This action cannot be undone.`]));
 
     const footer = createEl('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 'var(--s-2)', marginTop: 'var(--s-2)' } });
-    const modal = createModal({ title: 'Delete User', content, width: '400px' });
+    const modal = trackModal(createModal({ title: 'Delete User', content, width: '400px' }));
 
     const cancelBtn = createEl('button', { class: 'btn btn--secondary' }, ['Cancel']);
     cancelBtn.addEventListener('click', () => modal.close());
@@ -323,13 +345,16 @@ export function render() {
     delBtn.addEventListener('click', async () => {
       if (delBtn.disabled) return;
       delBtn.disabled = true;
+      const pageEpoch = state.epoch;
       try {
         const res = await Api.delete(`/admin/users/${user.id}`);
+        if (pageEpoch !== state.epoch) return;
         if (res?.success === false) throw new Error(res.message || 'request rejected');
         toast(`User ${user.username} deleted successfully`, { type: 'success' });
         modal.close();
         loadUsers();
       } catch (e) {
+        if (pageEpoch !== state.epoch) return;
         toast('Error: ' + (e.message || e), { type: 'error' });
         delBtn.disabled = false;
       }
@@ -340,7 +365,12 @@ export function render() {
   }
 
   container._cleanup = () => {
+    state.epoch++;
+    state.loadEpoch++;
+    editEpoch++;
     clearTimeout(state.searchDebounce);
+    openModals.forEach((m) => { try { m.close(); } catch (_) {} });
+    openModals.clear();
   };
 
   // Init
