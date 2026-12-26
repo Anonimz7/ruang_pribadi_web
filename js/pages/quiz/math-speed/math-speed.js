@@ -462,6 +462,7 @@ const BODY = `<div class="container">
                         <div class="mode-inputs">
                             <input type="number" id="time-limit" min="1" max="30" value="2" class="mode-input" placeholder="Menit">
                             <input type="number" id="question-limit" min="5" max="100" value="10" class="mode-input" placeholder="Jumlah Soal">
+                            <div id="mode-error" role="alert" hidden style="color:var(--danger,#c81e1e);font-weight:600;margin-top:10px;"></div>
                             
                             <div id="10x10-options" class="mode-input" style="margin-top: 15px; background-color: var(--input-bg); padding: 10px; border-radius: 8px; border: 2px solid var(--input-border);">
                                 <label style="font-size: 0.9rem; margin-bottom: 10px;">Urutan Soal:</label>
@@ -550,6 +551,8 @@ function initGame(page) {
         const gameModeRadios = page.querySelectorAll('input[name="game-mode"]');
         
         const timeLimitInput = page.querySelector('#time-limit'), questionLimitInput = page.querySelector('#question-limit');
+        const modeErrorEl = page.querySelector('#mode-error');
+        const orderRadios = page.querySelectorAll('input[name="10x10-order"]');
         const darkModeToggle = page.querySelector('#darkModeToggle'), options10x10 = page.querySelector('[id="10x10-options"]');
         
         // Event Listeners
@@ -596,12 +599,44 @@ function initGame(page) {
             });
         });
         
+        // Pengaturan dikunci selama bermain agar mode/batas tidak
+        // berubah di tengah game dan hasil memakai konfigurasi awal.
+        function setSettingsLocked(locked) {
+            gameModeRadios.forEach(r => { r.disabled = locked; });
+            orderRadios.forEach(r => { r.disabled = locked; });
+            timeLimitInput.disabled = locked;
+            questionLimitInput.disabled = locked;
+            operationEl.disabled = locked;
+            levelEl.disabled = locked || gameMode === '10x10';
+        }
+
         function startGame() {
+            // Validasi batas: kosong/NaN/di luar rentang ditolak
+            // eksplisit, bukan timer NaN yang jalan selamanya.
+            if (gameMode === 'time' || gameMode === 'questions') {
+                const isTime = gameMode === 'time';
+                const raw = isTime ? timeLimitInput.value : questionLimitInput.value;
+                const val = Number(raw);
+                const min = isTime ? 1 : 5;
+                const max = isTime ? 30 : 100;
+                if (String(raw).trim() === '' || !Number.isInteger(val) || val < min || val > max) {
+                    modeErrorEl.textContent = isTime
+                        ? 'Batas waktu harus bilangan bulat 1–30 menit.'
+                        : 'Jumlah soal harus bilangan bulat 5–100.';
+                    modeErrorEl.hidden = false;
+                    (isTime ? timeLimitInput : questionLimitInput).setAttribute('aria-invalid', 'true');
+                    return;
+                }
+            }
+            modeErrorEl.hidden = true;
+            modeErrorEl.textContent = '';
+            timeLimitInput.removeAttribute('aria-invalid');
+            questionLimitInput.removeAttribute('aria-invalid');
             if (gameMode === 'time') {
-                timeLimit = parseInt(timeLimitInput.value) * 60;
+                timeLimit = parseInt(timeLimitInput.value, 10) * 60;
                 time = timeLimit;
             } else if (gameMode === 'questions') {
-                questionLimit = parseInt(questionLimitInput.value);
+                questionLimit = parseInt(questionLimitInput.value, 10);
                 time = 0;
             } else if (gameMode === '10x10') {
                 questionLimit = 100; // Mode ini selalu 100 soal
@@ -625,6 +660,7 @@ function initGame(page) {
             viewTableBtn.style.display = 'none'; 
             
             isPlaying = true;
+            setSettingsLocked(true);
             generateProblemSet();
             clearInterval(timer);
             
@@ -669,7 +705,8 @@ function initGame(page) {
         function pauseGame() { if (!isPlaying) return; isPaused = true; clearInterval(timer); pauseOverlay.classList.add('active'); answerEl.disabled = true; submitBtn.disabled = true; pauseBtn.disabled = true; }
         function resumeGame() { if (!isPlaying || !isPaused) return; isPaused = false; pauseOverlay.classList.remove('active'); answerEl.disabled = false; submitBtn.disabled = false; pauseBtn.disabled = false; startGameTimer(); answerEl.focus(); }
         function stopGame() { 
-            isPlaying = false; isPaused = false; clearInterval(timer); 
+            isPlaying = false; isPaused = false; clearInterval(timer);
+            setSettingsLocked(false);
             startBtn.disabled = false; pauseBtn.disabled = true; stopBtn.disabled = true; submitBtn.disabled = true; answerEl.disabled = true; 
             pauseOverlay.classList.remove('active'); 
             
