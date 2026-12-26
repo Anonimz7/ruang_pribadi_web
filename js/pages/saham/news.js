@@ -134,9 +134,7 @@ export function render() {
   });
 
   timeFilter.addEventListener('change', (e) => {
-    const hours = parseInt(e.target.value, 10);
-    if (!Number.isInteger(hours) || hours <= 0) { toast('Invalid time filter', { type: 'error' }); return; }
-    state.sinceHours = hours;
+    state.sinceHours = parseInt(e.target.value);
     state.page = 1;
     if (state.viewMode === 'grouped') loadGrouped();
     else loadArticles();
@@ -177,16 +175,13 @@ export function render() {
     try {
       const data = await Api.get('/news/domains');
       if (epoch !== state.domainsEpoch) return;
-      if (!Array.isArray(data)) throw new Error('unexpected response');
-      state.domains = data;
+      state.domains = data || [];
       domainFilter.innerHTML = '<option value="">All Domains</option>' +
-        state.domains.map(d => `<option value="${escapeHtml(d.domain)}" ${d.domain === state.filterDomain ? 'selected' : ''}>${escapeHtml(d.domain)} (${escapeHtml(d.article_count ?? '—')})</option>`).join('');
+        state.domains.map(d => `<option value="${escapeHtml(d.domain)}" ${d.domain === state.filterDomain ? 'selected' : ''}>${escapeHtml(d.domain)} (${escapeHtml(d.article_count)})</option>`).join('');
     } catch (e) {
       if (epoch !== state.domainsEpoch) return;
       console.error('[News] Failed to load domains:', e);
       state.domains = [];
-      domainFilter.innerHTML = '<option value="">All Domains (domain list failed to load)</option>';
-      toast('Failed to load domains: ' + (e.message || e), { type: 'error' });
     }
   }
 
@@ -209,16 +204,13 @@ export function render() {
 
       const data = await Api.get('/news/articles', params);
       if (epoch !== state.epoch) return;
-      if (!data || !Array.isArray(data.articles)) throw new Error('unexpected response (session may have expired)');
-      state.articles = data.articles;
-      state.total = data.total ?? data.articles.length;
-      state.loadError = '';
+      state.articles = data.articles || [];
+      state.total = data.total || 0;
     } catch (e) {
       if (epoch !== state.epoch) return;
       state.articles = [];
       state.total = 0;
-      state.loadError = e.message || String(e);
-      toast('Failed to load news: ' + state.loadError, { type: 'error' });
+      toast('Failed to load news: ' + (e.message || e), { type: 'error' });
     }
 
     renderArticles();
@@ -232,11 +224,9 @@ export function render() {
       listContainer.innerHTML = `
         <div class="empty-state" style="text-align:center;padding:var(--s-8);">
           <div style="font-size:48px;margin-bottom:var(--s-4);opacity:0.3;">${icons['newspaper']}</div>
-          <p style="color:${state.loadError ? 'var(--c-danger)' : 'var(--c-text-2)'};">${state.loadError ? 'Failed to load news: ' + escapeHtml(state.loadError) : 'No articles found.'}</p>
-          ${state.loadError ? '<button type="button" class="btn btn--secondary btn--sm" id="news-retry">Retry</button>' : ''}
+          <p style="color:var(--c-text-2);">No articles found.</p>
         </div>
       `;
-      listContainer.querySelector('#news-retry')?.addEventListener('click', loadArticles);
       return;
     }
 
@@ -288,7 +278,6 @@ export function render() {
         singles_per_page: state.singlesPerPage,
       });
       if (epoch !== state.epoch) return;
-      if (!data || !Array.isArray(data.groups)) throw new Error('unexpected response (session may have expired)');
       state.grouped = data;
       renderGrouped(data);
     } catch (e) {
@@ -325,7 +314,7 @@ const AVATAR_COLORS = ['#5B8DEF', '#E07B54', '#4CAF7D', '#9B6FE0', '#D9A13B', '#
     const multi = data.groups || [];
     const singles = data.singles || [];
     state.singles = singles;
-    state.singlesTotal = data.singles_total ?? singles.length;
+    state.singlesTotal = data.singles_total || 0;
     state.singlesPage = data.singles_page || 1;
     state.singlesPerPage = data.singles_per_page || state.singlesPerPage;
     const list = createEl('div', { class: 'news-topic', style: { display: 'flex', flexDirection: 'column' } });
@@ -480,9 +469,8 @@ const AVATAR_COLORS = ['#5B8DEF', '#E07B54', '#4CAF7D', '#9B6FE0', '#D9A13B', '#
         singles_per_page: state.singlesPerPage,
       });
       if (epoch !== state.epoch) return;
-      if (!data || !Array.isArray(data.singles)) throw new Error('unexpected response');
-      state.singles = data.singles;
-      state.singlesTotal = data.singles_total ?? data.singles.length;
+      state.singles = data.singles || [];
+      state.singlesTotal = data.singles_total || 0;
       state.singlesPerPage = data.singles_per_page || state.singlesPerPage;
       renderSinglesPage(body);
     } catch (e) {
