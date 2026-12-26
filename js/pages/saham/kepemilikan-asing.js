@@ -20,6 +20,12 @@ const typeState = { data: null };
 async function loadPage() {
   // Epoch: drop results from loads superseded by navigation or a newer load.
   const epoch = ++pageState.loadEpoch;
+  // loadPage mengambil alih data decomposition (mode peak): request mode
+  // yang masih jalan dibatalkan, dan flag loading-nya harus ikut mati di
+  // sini karena handler klik-nya hanya return saat hasil dibuang — tanpa
+  // ini seksi decomposition macet "Loading…" setelah Refresh.
+  decState.epoch++;
+  decState.loading = false;
   pageState.loading = true;
   renderLoading();
   try {
