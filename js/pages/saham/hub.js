@@ -19,18 +19,8 @@ export function render() {
   const content = createEl('div', { class: 'saham-hub__content' });
   page.appendChild(content);
 
-  function renderGroups(menu, loadError = '') {
+  function renderGroups(menu) {
     content.innerHTML = '';
-    if (loadError) {
-      const box = createEl('div', { class: 'empty' });
-      box.appendChild(createEl('p', { style: { color: 'var(--c-danger)' } },
-        [`Failed to load features: ${loadError}`]));
-      const retry = createEl('button', { type: 'button', class: 'btn btn--secondary btn--sm' }, ['Retry']);
-      retry.addEventListener('click', muatGrupHub);
-      box.appendChild(retry);
-      content.appendChild(box);
-      return;
-    }
 
     const labels = { market: 'Market', admin: 'Admin' };
     const groups = [];
@@ -82,12 +72,8 @@ export function render() {
   const muatGrupHub = () => {
     const myEpoch = ++epoch;
     fetchMenuConfig()
-      .then((menu) => {
-        if (myEpoch !== epoch) return;
-        if (!Array.isArray(menu)) throw new Error('unexpected menu config');
-        renderGroups(menu);
-      })
-      .catch((e) => { if (myEpoch === epoch) renderGroups([], e.message || String(e)); });
+      .then((menu) => { if (myEpoch === epoch) renderGroups(menu); })
+      .catch(() => { if (myEpoch === epoch) renderGroups([]); });
   };
   muatGrupHub();
 
