@@ -9,6 +9,13 @@ import { ApiConfig } from '../../../core/api-config.js';
 /* ─── Constants ─── */
 const PERSIST_KEY = 'video_downloader_active';
 const POLL_INTERVAL = 10_000;
+// Backend Batch D (D4) menutup channel receive WebSocket yang idle 300 detik
+// (4408) walau progress mengalir keluar, jadi klien wajib mengirim keepalive
+// berkala; isi pesan diabaikan server, cukup 'ping'.
+// TODO(ORCA): konfirmasi interval ping final (usulan 60 detik, jauh di bawah
+// batas idle 300 detik backend); selesai bila ORCA menyetujui 60 detik atau
+// menetapkan nilai lain, lalu penanda ini dihapus.
+const WS_KEEPALIVE_INTERVAL = 60_000;
 
 /* ─── Helpers (mirrors download_model.dart) ─── */
 function formatDuration(sec) {
@@ -106,8 +113,14 @@ const state = {
   downloading: false, progress: 0, downloadStatus: '', downloadId: null,
   downloadSpeed: null, downloadEta: null, error: null,
   activeDownloads: [], ws: null, wsRetries: 0, wsReconnectTimer: null,
-  pollTimer: null, activePollTimer: null,
+  wsPingTimer: null, pollTimer: null, activePollTimer: null,
 };
+
+/* Generasi mount: cleanup()/render() menaikkan angka ini sehingga kelanjutan
+   async, timer, dan handler socket dari mount lama bisa dikenali basi dan
+   tidak membangkitkan polling/WS/render sesudah halaman ditinggalkan (T-09). */
+let mountGeneration = 0;
+function isCurrentMount(gen) { return gen === mountGeneration; }
 
 /* ─── Persistence ─── */
 function saveDownloadState(downloadId, url, formatId, audioOnly) {
@@ -134,6 +147,7 @@ function savePersistedProgress(progress, status) {
 function clearDownloadState() { localStorage.removeItem(PERSIST_KEY); }
 
 async function restorePersistedDownload() {
+  const gen = mountGeneration;
   const raw = localStorage.getItem(PERSIST_KEY);
   if (!raw) return;
   let data = null;
@@ -153,6 +167,7 @@ async function restorePersistedDownload() {
   // Reconcile with server in background.
   try {
     const status = await Api.get('/video/status/' + downloadId);
+    if (!isCurrentMount(gen)) return; // unmount saat request berjalan (T-09)
     const st = status?.status || 'not_found';
     if (st === 'downloading' || st === 'interrupted') {
       state.progress = status?.progress || state.progress;
@@ -179,8 +194,10 @@ async function restorePersistedDownload() {
 
 /* ─── Active downloads ─── */
 async function checkActiveDownloads() {
+  const gen = mountGeneration;
   try {
     const res = await Api.get('/video/active');
+    if (!isCurrentMount(gen)) return; // unmount saat request berjalan (T-09)
     const items = (res?.data || res || []).map(e => ({ ...e }));
     state.activeDownloads = items;
     if (items.length === 0 && state.activePollTimer) {
@@ -191,13 +208,33 @@ async function checkActiveDownloads() {
 }
 
 function startActiveDownloadsPolling() {
+  if (!rootEl) return; // sudah unmount; jangan bangkitkan polling (T-09)
   if (state.activePollTimer) clearInterval(state.activePollTimer);
-  state.activePollTimer = setInterval(checkActiveDownloads, POLL_INTERVAL);
+  const gen = mountGeneration;
+  state.activePollTimer = setInterval(() => {
+    if (isCurrentMount(gen)) checkActiveDownloads();
+  }, POLL_INTERVAL);
 }
 
 /* ─── WebSocket ─── */
+function stopWsKeepalive() {
+  if (state.wsPingTimer) { clearInterval(state.wsPingTimer); state.wsPingTimer = null; }
+}
+
+function closeProgressWebSocket() {
+  stopWsKeepalive();
+  if (state.ws) {
+    // Tandai penutupan disengaja supaya onclose tidak menjadwalkan reconnect
+    // sesudah cleanup/ganti socket (T-09).
+    state.ws._intentionalClose = true;
+    try { state.ws.close(); } catch (_) {}
+    state.ws = null;
+  }
+}
+
 function connectProgressWebSocket() {
-  if (state.ws) { try { state.ws.close(); } catch (_) {} state.ws = null; }
+  if (!rootEl) return; // sudah unmount; jangan bangkitkan WS (T-09)
+  closeProgressWebSocket();
   if (state.wsReconnectTimer) { clearTimeout(state.wsReconnectTimer); state.wsReconnectTimer = null; }
   const userId = store.user?.user_id || store.username;
   if (!userId) return;
@@ -209,10 +246,25 @@ function connectProgressWebSocket() {
 }
 
 function openProgressWebSocket(wsUrl) {
+  const gen = mountGeneration;
+  let socket;
   try {
-    state.ws = new WebSocket(wsUrl);
+    socket = new WebSocket(wsUrl);
   } catch (_) { return; }
-  state.ws.onmessage = (event) => {
+  state.ws = socket;
+  socket.onopen = () => {
+    // Ping keepalive berkala (lihat WS_KEEPALIVE_INTERVAL); hanya untuk
+    // socket yang masih aktif pada mount yang sama.
+    if (!isCurrentMount(gen) || state.ws !== socket) return;
+    stopWsKeepalive();
+    state.wsPingTimer = setInterval(() => {
+      if (state.ws === socket && socket.readyState === WebSocket.OPEN) {
+        try { socket.send('ping'); } catch (_) {}
+      }
+    }, WS_KEEPALIVE_INTERVAL);
+  };
+  socket.onmessage = (event) => {
+    if (!isCurrentMount(gen) || state.ws !== socket) return;
     try {
       const msg = JSON.parse(event.data);
       const fn = msg.filename;
@@ -246,27 +298,40 @@ function openProgressWebSocket(wsUrl) {
       }
     } catch (_) {}
   };
-  state.ws.onerror = () => { try { state.ws.close(); } catch (_) {} };
-  state.ws.onclose = (event) => {
-    state.ws = null;
+  socket.onerror = () => { try { socket.close(); } catch (_) {} };
+  socket.onclose = (event) => {
+    // Socket lama tidak boleh mengosongkan handle socket baru, menghentikan
+    // keepalive socket baru, atau menjadwalkan reconnect (T-09).
+    const isActiveSocket = state.ws === socket;
+    if (isActiveSocket) {
+      stopWsKeepalive();
+      state.ws = null;
+    }
+    if (!isActiveSocket || socket._intentionalClose || !isCurrentMount(gen)) return;
     // Auto-reconnect with exponential backoff while a download is active (Bug 7).
     // Skip reconnecting when the server explicitly rejected us (4401 auth) —
     // retrying would loop forever on an invalid/expired token.
     if (state.downloading && state.downloadId && (!event || event.code !== 4401)) {
       const delay = Math.min(500 * Math.pow(2, state.wsRetries || 0), 10000);
       state.wsRetries = (state.wsRetries || 0) + 1;
-      state.wsReconnectTimer = setTimeout(() => openProgressWebSocket(wsUrl), delay);
+      state.wsReconnectTimer = setTimeout(() => {
+        if (isCurrentMount(gen)) openProgressWebSocket(wsUrl);
+      }, delay);
     }
   };
 }
 
 /* ─── Polling fallback ─── */
 function startStatusPolling(downloadId) {
+  if (!rootEl) return; // sudah unmount; jangan bangkitkan polling (T-09)
   stopPolling();
+  const gen = mountGeneration;
   state.pollTimer = setInterval(async () => {
+    if (!isCurrentMount(gen)) return;
     if (!state.downloading || !state.downloadId) { stopPolling(); return; }
     try {
       const status = await Api.get('/video/status/' + state.downloadId);
+      if (!isCurrentMount(gen)) return; // unmount saat request berjalan (T-09)
       const st = status?.status || 'not_found';
       const pct = status?.progress || 0, speed = status?.speed || null, eta = status?.eta || null;
       if (st === 'downloading' || st === 'interrupted') {
@@ -304,19 +369,26 @@ function stopPolling() {
 /* ─── Cancel ─── */
 async function cancelDownload(downloadId) {
   if (!confirm('Cancel Download?\nTemp/fragment files will be cleaned up.')) return;
+  const gen = mountGeneration;
   try {
     await Api.post('/video/cancel/' + downloadId, {});
+    if (!isCurrentMount(gen)) return; // unmount saat request berjalan (T-09)
     if (state.downloadId === downloadId) {
       clearDownloadState(); state.downloading = false; state.downloadId = null;
       state.downloadSpeed = null; state.downloadEta = null; state.downloadStatus = '';
       stopPolling();
     }
-    await checkActiveDownloads(); toast('Download dibatalkan', 'warn'); renderAll();
-  } catch (e) { toast('Failed to cancel: ' + (e.message || e), 'danger'); }
+    await checkActiveDownloads();
+    if (!isCurrentMount(gen)) return;
+    toast('Download dibatalkan', 'warn'); renderAll();
+  } catch (e) {
+    if (isCurrentMount(gen)) toast('Failed to cancel: ' + (e.message || e), 'danger');
+  }
 }
 
 /* ─── Extract ─── */
 async function doExtract() {
+  const gen = mountGeneration;
   const url = state.url.trim();
   if (!url) { state.error = 'Enter a video URL'; renderError(); return; }
   state.extracting = true; state.error = null; state.videoInfo = null;
@@ -325,6 +397,7 @@ async function doExtract() {
   renderError(); renderVideoInfo(); renderFormatSelector(); renderDownloadButton();
   try {
     const res = await Api.post('/video/extract', { url });
+    if (!isCurrentMount(gen)) return; // unmount saat request berjalan (T-09)
     const data = res?.data || res;
     if (!data) throw new Error('Empty response from server');
     state.videoInfo = data; state.extracting = false;
@@ -340,6 +413,7 @@ async function doExtract() {
     updateExtractButton(false);
     renderVideoInfo(); renderFormatSelector(); renderDownloadButton();
   } catch (e) {
+    if (!isCurrentMount(gen)) return;
     state.extracting = false;
     state.error = 'Failed: ' + (e.message || e).replace(/^Exception: /, '');
     updateExtractButton(false);
@@ -349,9 +423,11 @@ async function doExtract() {
 
 /* ─── Download ─── */
 async function doDownload() {
+  const gen = mountGeneration;
   if (!state.selectedFormat && !state.audioOnly) return;
   const url = state.url.trim();
-  const formatId = state.audioOnly ? 'bestaudio' : (state.selectedFormat?.format_id || 'best');
+  const audioOnly = state.audioOnly;
+  const formatId = audioOnly ? 'bestaudio' : (state.selectedFormat?.format_id || 'best');
   state.downloading = true; state.progress = 0; state.downloadStatus = 'Memulai...';
   state.downloadSpeed = null; state.downloadEta = null; state.error = null;
   renderAll();
@@ -362,6 +438,12 @@ async function doDownload() {
     });
     const data = res?.data || res;
     const downloadId = data?.download_id;
+    if (!isCurrentMount(gen)) {
+      // Download sudah terlanjur dimulai di server; simpan persist saja agar
+      // kunjungan berikutnya me-restore, tanpa polling/WS/render (T-09).
+      if (downloadId) saveDownloadState(downloadId, url, formatId, audioOnly);
+      return;
+    }
     if (downloadId) {
       state.downloadId = downloadId;
       saveDownloadState(downloadId, url, formatId, state.audioOnly);
@@ -369,6 +451,7 @@ async function doDownload() {
     }
     renderAll();
   } catch (e) {
+    if (!isCurrentMount(gen)) return;
     stopPolling();
     const errMsg = 'Download failed: ' + (e.message || e).replace(/^Exception: /, '');
     state.downloading = false; state.error = errMsg; state.downloadSpeed = null;
@@ -379,14 +462,16 @@ async function doDownload() {
 
 /* ─── Paste ─── */
 async function pasteFromClipboard() {
+  const gen = mountGeneration;
   try {
     const text = await navigator.clipboard.readText();
+    if (!isCurrentMount(gen)) return;
     if (text) {
       state.url = text;
       const input = $('.video-page__url-input');
       if (input) { input.value = text; input.focus(); }
     }
-  } catch (_) { toast('Cannot access clipboard', 'warn'); }
+  } catch (_) { if (isCurrentMount(gen)) toast('Cannot access clipboard', 'warn'); }
 }
 
 /* ─── DOM Refs ─── */
@@ -470,6 +555,7 @@ function updateExtractButton(isExtracting) {
 
 /* ─── Render: Error ─── */
 function renderError() {
+  if (!rootEl) return; // sudah unmount (T-09)
   let el = refs.error;
   if (!state.error) {
     if (el) { el.remove(); refs.error = null; }
@@ -486,6 +572,7 @@ function renderError() {
 
 /* ─── Render: Active downloads ─── */
 function renderActiveDownloads() {
+  if (!rootEl) return; // sudah unmount (T-09)
   let el = refs.active;
   if (state.activeDownloads.length === 0) {
     if (el) { el.remove(); refs.active = null; }
@@ -532,6 +619,7 @@ function renderActiveDownloads() {
 
 /* ─── Render: Extracting ─── */
 function renderExtracting() {
+  if (!rootEl) return; // sudah unmount (T-09)
   let el = refs.extracting;
   if (!state.extracting) {
     if (el) { el.remove(); refs.extracting = null; }
@@ -547,6 +635,7 @@ function renderExtracting() {
 
 /* ─── Render: Video Info ─── */
 function renderVideoInfo() {
+  if (!rootEl) return; // sudah unmount (T-09)
   let el = refs.info;
   if (!state.videoInfo || state.extracting) {
     if (el) { el.remove(); refs.info = null; }
@@ -590,6 +679,7 @@ function renderVideoInfo() {
 
 /* ─── Render: Format Selector ─── */
 function renderFormatSelector() {
+  if (!rootEl) return; // sudah unmount (T-09)
   let el = refs.formats;
   if (!state.videoInfo || state.extracting || state.downloading) {
     if (el) { el.remove(); refs.formats = null; }
@@ -701,6 +791,7 @@ function buildFormatTile(f) {
 
 /* ─── Render: Progress ─── */
 function renderProgress() {
+  if (!rootEl) return; // sudah unmount (T-09)
   let el = refs.progress;
   if (!state.downloading) {
     if (el) { el.remove(); refs.progress = null; }
@@ -733,6 +824,7 @@ function renderProgress() {
 
 /* ─── Render: Download Button ─── */
 function renderDownloadButton() {
+  if (!rootEl) return; // sudah unmount (T-09)
   let el = refs.actions;
   if (!state.videoInfo || state.extracting || state.downloading) {
     if (el) { el.remove(); refs.actions = null; }
@@ -766,15 +858,22 @@ function renderAll() {
 
 /* ─── Cleanup ─── */
 function cleanup() {
+  // Naikkan generasi lebih dulu: kelanjutan async/handler socket mount ini
+  // menjadi basi dan tidak membangkitkan polling/WS/render (T-09).
+  mountGeneration++;
   stopPolling();
   if (state.activePollTimer) { clearInterval(state.activePollTimer); state.activePollTimer = null; }
   if (state.wsReconnectTimer) { clearTimeout(state.wsReconnectTimer); state.wsReconnectTimer = null; }
-  if (state.ws) { try { state.ws.close(); } catch (_) {} state.ws = null; }
+  closeProgressWebSocket(); // termasuk menghentikan timer keepalive ping
   rootEl = null; refs = {};
 }
 
 /* ─── Export render ─── */
 export function render() {
+  // Bila mount sebelumnya belum dibersihkan router, bersihkan dulu agar
+  // handle timer/WS lama tidak hilang tertimpa reset state di bawah.
+  cleanup();
+  const gen = mountGeneration;
   // Reset state
   Object.assign(state, {
     url: '', extracting: false, videoInfo: null, selectedFormat: null,
@@ -782,7 +881,7 @@ export function render() {
     downloading: false, progress: 0, downloadStatus: '', downloadId: null,
     downloadSpeed: null, downloadEta: null, error: null,
     activeDownloads: [], ws: null, wsRetries: 0, wsReconnectTimer: null,
-    pollTimer: null, activePollTimer: null,
+    wsPingTimer: null, pollTimer: null, activePollTimer: null,
   });
 
   rootEl = createEl('div', { class: 'video-page', style: { maxWidth: '720px', margin: '0 auto', padding: 'var(--s-4)' } });
@@ -806,8 +905,10 @@ export function render() {
   // Dynamic sections
   renderAll();
 
-  // Init async
+  // Init async; bila user sudah pindah halaman sebelum restore selesai,
+  // jangan mulai polling daftar aktif di halaman lain (T-09).
   restorePersistedDownload().then(() => {
+    if (!isCurrentMount(gen)) return;
     checkActiveDownloads();
     startActiveDownloadsPolling();
   });

@@ -5,7 +5,7 @@ import { createEl } from '../../../utils/dom.js';
 import { getColorName } from '../../../utils/color-names.js';
 
 const CSS = `
-        :root {
+        .cb-root {
             --background-color: #f0f0f0;
             --text-color: #333;
             --container-bg: #fff;
@@ -50,7 +50,7 @@ const CSS = `
 
         
 
-        .container {
+        .cb-root .container {
             max-width: 900px;
             margin: 20px auto;
             padding: 20px; /* Default padding */
@@ -62,15 +62,15 @@ const CSS = `
              box-sizing: border-box; /* Include padding in width */
         }
 
-        h1, h2, h3 {
+        .cb-root h1, .cb-root h2, .cb-root h3 {
             color: var(--text-color);
         }
-        h2 {
+        .cb-root h2 {
             border-bottom: 2px solid var(--card-border);
             padding-bottom: 10px;
             margin-top: 20px;
         }
-         h3 {
+         .cb-root h3 {
              margin-top: 15px;
              margin-bottom: 10px;
              padding-bottom: 5px;
@@ -78,7 +78,7 @@ const CSS = `
          }
 
 
-        .card {
+        .cb-root .card {
             background-color: var(--card-bg);
             border: 1px solid var(--card-border);
             border-radius: 6px;
@@ -88,7 +88,7 @@ const CSS = `
         }
 
         /* Styles for the new color box lists */
-        .color-list-section .row {
+        .cb-root .color-list-section .row {
             display: flex; /* Use flexbox for horizontal layout and wrapping */
             flex-wrap: wrap; /* Allow items to wrap to the next line */
             gap: 10px; /* Space between color boxes */
@@ -96,7 +96,7 @@ const CSS = `
             justify-content: center; /* Center items in the row */
         }
 
-        .color-list-section .color-box {
+        .cb-root .color-list-section .color-box {
             width: 100px; /* Fixed width for each box */
             height: 100px; /* Fixed height */
             padding: 8px; /* Padding inside the box */
@@ -113,11 +113,11 @@ const CSS = `
              text-align: center; /* Ensure text is centered */
         }
 
-        .color-list-section .color-box.black-text {
+        .cb-root .color-list-section .color-box.black-text {
             color: black; /* Specific class for black text on light backgrounds */
         }
 
-         .color-list-section .color-box .color-hex {
+         .cb-root .color-list-section .color-box .color-hex {
              display: block; /* Ensure hex code is on a new line */
              font-size: 0.8em; /* Smaller font size for hex code */
              opacity: 0.8; /* Slightly transparent */
@@ -129,13 +129,13 @@ const CSS = `
 
 
         /* Style for the Tips list (keeping it as a standard bulleted list) */
-        .color-list-section .tips-list {
+        .cb-root .color-list-section .tips-list {
              list-style-type: disc;
              padding-left: 20px;
              margin-top: 20px; /* Add space above the tips list */
          }
 
-          .color-list-section .tips-list li {
+          .cb-root .color-list-section .tips-list li {
              background-color: var(--input-text-bg);
              border: 1px solid var(--input-border);
              margin-bottom: 8px;
@@ -145,7 +145,7 @@ const CSS = `
              padding-left: 30px; /* Increased padding for bullet point */
          }
 
-          .color-list-section .tips-list li::before {
+          .cb-root .color-list-section .tips-list li::before {
               content: "\\2022"; /* Unicode character for bullet */
               color: var(--list-marker-color);
               display: inline-block;
@@ -158,37 +158,37 @@ const CSS = `
          }
 
            /* Ensure text in tips list flows correctly */
-           .color-list-section .tips-list li strong,
-           .color-list-section .tips-list li span,
-           .color-list-section .tips-list li .color-box-small {
+           .cb-root .color-list-section .tips-list li strong,
+           .cb-root .color-list-section .tips-list li span,
+           .cb-root .color-list-section .tips-list li .color-box-small {
                display: inline-block; /* Ensure these elements stay inline or inline-block */
                vertical-align: middle; /* Align vertically */
                margin-right: 5px; /* Small space after inline elements */
            }
-             .color-list-section .tips-list li .color-box-small {
+             .cb-root .color-list-section .tips-list li .color-box-small {
                  width: 20px; /* Keep small size */
                  height: 20px;
                  border: 1px solid var(--color-box-border); /* Added border for visibility */
                  margin-right: 10px;
              }
-            .color-list-section .tips-list li strong {
+            .cb-root .color-list-section .tips-list li strong {
                 font-weight: bold;
             }
-             .color-list-section .tips-list li p { /* Target any potential paragraph inside tips list item */
+             .cb-root .color-list-section .tips-list li p { /* Target any potential paragraph inside tips list item */
                  display: inline;
                  margin: 0;
                  padding: 0;
              }
 
         /* Add styles for the WCAG list (explaining AA/AAA levels) */
-        .color-list-section .wcag-list {
+        .cb-root .color-list-section .wcag-list {
              list-style-type: disc;
              padding-left: 20px;
              margin-top: 10px;
              margin-bottom: 15px;
         }
 
-        .color-list-section .wcag-list li {
+        .cb-root .color-list-section .wcag-list li {
              margin-bottom: 8px;
               /* Reset list item styling from tips-list */
              background-color: transparent;
@@ -198,7 +198,7 @@ const CSS = `
              padding-left: 0; /* Remove padding-left added for tips list bullet */
         }
         /* Re-add bullet point for wcag-list using ::before */
-         .color-list-section .wcag-list li::before {
+         .cb-root .color-list-section .wcag-list li::before {
               content: "\\2022"; /* Unicode character for bullet */
               color: var(--list-marker-color);
               display: inline-block;
@@ -212,7 +212,7 @@ const CSS = `
 
 
         /* Styles for WCAG contrast examples grid */
-        .color-list-section .contrast-examples-grid {
+        .cb-root .color-list-section .contrast-examples-grid {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); /* Responsive columns */
             gap: 15px; /* Space between items */
@@ -222,7 +222,7 @@ const CSS = `
             justify-items: center; /* Center items within their grid area */
         }
 
-        .color-list-section .contrast-example-box {
+        .cb-root .color-list-section .contrast-example-box {
             width: 150px; /* Fixed width */
             height: 120px; /* Fixed height */
             padding: 10px;
@@ -238,30 +238,30 @@ const CSS = `
              box-sizing: border-box; /* Include padding/border in size */
         }
 
-        .color-list-section .contrast-example-box .sample-text {
+        .cb-root .color-list-section .contrast-example-box .sample-text {
             display: block; /* Ensure sample text is on its own line */
             font-weight: bold;
             margin-bottom: 5px;
             font-size: 1em; /* Size relative to parent */
         }
 
-        .color-list-section .contrast-example-box .ratio-level {
+        .cb-root .color-list-section .contrast-example-box .ratio-level {
              display: block; /* Ensure this block is below sample text */
              font-size: 0.85em; /* Smaller size for ratio/level */
              opacity: 0.9; /* Slightly muted */
              line-height: 1.3; /* Adjust line height for ratio/level text */
         }
 
-        .color-list-section .contrast-example-box .ratio-level br {
+        .cb-root .color-list-section .contrast-example-box .ratio-level br {
             /* <br> will work inside the span */
         }
 
         /* Color Mixing Tool Styles */
-        .color-mixer-tool {
+        .cb-root .color-mixer-tool {
             margin-top: 20px;
         }
 
-         .color-mixer-options {
+         .cb-root .color-mixer-options {
              margin-bottom: 20px;
              padding-bottom: 15px;
              border-bottom: 1px solid var(--card-border);
@@ -271,13 +271,13 @@ const CSS = `
              gap: 10px; /* Space between items */
          }
 
-         .color-mixer-options label {
+         .cb-root .color-mixer-options label {
              font-weight: bold;
              /* margin-right: 10px; */ /* Gap handles spacing */
          }
 
          /* Style the custom dropdown */
-         .custom-select-wrapper {
+         .cb-root .custom-select-wrapper {
              position: relative;
              display: inline-block; /* Or block if you want it on its own line */
              /* width: 150px; */ /* Optional: Give it a specific width */
@@ -288,7 +288,7 @@ const CSS = `
          }
 
 
-        #numColorsSelect {
+        .cb-root #numColorsSelect {
             display: block; /* Make it a block element */
             width: 100%; /* Take full width of wrapper */
             padding: 8px 30px 8px 10px; /* Add padding-right for arrow */
@@ -309,7 +309,7 @@ const CSS = `
         }
 
         /* Custom dropdown arrow using Font Awesome */
-        .custom-select-wrapper::after {
+        .cb-root .custom-select-wrapper::after {
             content: '\\f078'; /* Font Awesome angle-down icon */
             font-family: 'Font Awesome 6 Free';
             font-weight: 900; /* Solid icon */
@@ -327,7 +327,7 @@ const CSS = `
         }
 
 
-        .color-inputs {
+        .cb-root .color-inputs {
             display: grid;
              /* Grid columns will be set by JS based on number of colors, but auto-fit for responsiveness */
             grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); /* Adjust minmax for input group width */
@@ -335,12 +335,12 @@ const CSS = `
             margin-bottom: 20px;
         }
 
-         .color-input-container {
+         .cb-root .color-input-container {
              /* This container wraps each color input group and will be shown/hidden */
          }
 
 
-        .color-input-group {
+        .cb-root .color-input-group {
             border: 1px solid var(--card-border);
             padding: 15px;
             border-radius: 6px;
@@ -348,27 +348,27 @@ const CSS = `
              box-sizing: border-box;
         }
 
-        .color-input-group h3 {
+        .cb-root .color-input-group h3 {
             margin-top: 0;
             margin-bottom: 10px;
             color: var(--text-color);
         }
 
-        .color-mode-select {
+        .cb-root .color-mode-select {
             margin-bottom: 15px;
         }
 
-        .color-mode-select label {
+        .cb-root .color-mode-select label {
             margin-right: 15px;
         }
 
-        .color-sliders label {
+        .cb-root .color-sliders label {
             display: block;
             margin-bottom: 5px;
             font-weight: bold;
         }
 
-        .color-sliders input[type="number"] {
+        .cb-root .color-sliders input[type="number"] {
             width: calc(100% - 20px); /* Adjust width considering padding */
             padding: 8px 10px;
             margin-bottom: 10px;
@@ -379,19 +379,19 @@ const CSS = `
              box-sizing: border-box; /* Include padding/border in width */
         }
 
-         .color-text-input {
+         .cb-root .color-text-input {
             margin-top: 15px;
             border-top: 1px solid var(--card-border);
             padding-top: 15px;
          }
 
-         .color-text-input label {
+         .cb-root .color-text-input label {
              display: block;
              margin-bottom: 5px;
              font-weight: bold;
          }
 
-         .color-text-input input[type="text"] {
+         .cb-root .color-text-input input[type="text"] {
              width: calc(100% - 20px); /* Adjust width considering padding */
              padding: 8px 10px;
              border: 1px solid var(--input-border);
@@ -402,7 +402,7 @@ const CSS = `
          }
 
 
-        .mixer-button {
+        .cb-root .mixer-button {
             display: block;
             width: 100%;
             padding: 10px 15px;
@@ -415,16 +415,16 @@ const CSS = `
             transition: background-color 0.3s ease;
         }
 
-        .mixer-button:hover {
+        .cb-root .mixer-button:hover {
             background-color: var(--button-hover-bg);
         }
 
-        .color-output {
+        .cb-root .color-output {
             margin-top: 20px;
             text-align: center;
         }
 
-        .mixed-color-box {
+        .cb-root .mixed-color-box {
             width: 150px;
             height: 150px;
             margin: 0 auto 15px auto;
@@ -433,13 +433,13 @@ const CSS = `
             box-shadow: inset 0 0 10px rgba(0, 0, 0, 0.2);
         }
 
-        .color-codes p {
+        .cb-root .color-codes p {
             margin: 5px 0;
             font-family: 'Courier New', monospace;
         }
 
         /* Dark Mode Toggle */
-        .dark-mode-toggle {
+        .cb-root .dark-mode-toggle {
             position: fixed;
             bottom: 20px;
             right: 20px;
@@ -459,123 +459,123 @@ const CSS = `
             transition: background-color 0.3s ease;
         }
 
-         .dark-mode-toggle:hover {
+         .cb-root .dark-mode-toggle:hover {
             background-color: var(--button-hover-bg);
         }
 
          /* --- Media Queries for Responsiveness --- */
          @media (max-width: 768px) {
-            .container {
+            .cb-root .container {
                 padding: 15px; /* Slightly less padding on smaller screens */
             }
 
             /* Adjustments for color mixer inputs based on count */
-             .color-inputs {
+             .cb-root .color-inputs {
                  /* Use auto-fit minmax here as well for smaller screens */
                  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
                  gap: 15px;
              }
 
-             .color-input-group {
+             .cb-root .color-input-group {
                  padding: 12px;
              }
 
 
              /* Adjustments for new color box lists */
-             .color-list-section .row {
+             .cb-root .color-list-section .row {
                  gap: 8px; /* Reduce gap */
              }
-             .color-list-section .color-box {
+             .cb-root .color-list-section .color-box {
                 width: 80px; /* Make box smaller */
                 height: 80px;
                 font-size: 0.8em;
              }
-             .color-list-section .color-box .color-hex {
+             .cb-root .color-list-section .color-box .color-hex {
                  font-size: 0.7em;
              }
 
              /* Adjustments for WCAG boxes */
-             .color-list-section .contrast-examples-grid {
+             .cb-root .color-list-section .contrast-examples-grid {
                 grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); /* Adjust minmax */
                 gap: 10px;
             }
-            .color-list-section .contrast-example-box {
+            .cb-root .color-list-section .contrast-example-box {
                 width: 120px; /* Adjust size */
                 height: 100px;
                 padding: 8px;
                 font-size: 0.85em;
             }
-             .color-list-section .contrast-example-box .sample-text {
+             .cb-root .color-list-section .contrast-example-box .sample-text {
                  font-size: 0.95em;
              }
-             .color-list-section .contrast-example-box .ratio-level {
+             .cb-root .color-list-section .contrast-example-box .ratio-level {
                  font-size: 0.8em;
              }
 
              /* Adjustments for Tips List */
-              .color-list-section .tips-list {
+              .cb-root .color-list-section .tips-list {
                    padding-left: 15px; /* Adjust padding */
               }
-              .color-list-section .tips-list li {
+              .cb-root .color-list-section .tips-list li {
                    padding: 8px; /* Reduce padding */
                     padding-left: 25px; /* Adjust padding for bullet */
              }
-              .color-list-section .tips-list li::before {
+              .cb-root .color-list-section .tips-list li::before {
                  left: 10px; /* Adjust bullet position */
               }
          }
 
          @media (max-width: 480px) {
-              .container {
+              .cb-root .container {
                   padding: 10px; /* Even less padding on very small screens */
               }
                /* Adjustments for new color box lists */
-             .color-list-section .row {
+             .cb-root .color-list-section .row {
                  gap: 6px; /* Further reduce gap */
              }
-             .color-list-section .color-box {
+             .cb-root .color-list-section .color-box {
                 width: 60px; /* Make box smaller */
                 height: 60px;
                 font-size: 0.7em;
                 padding: 5px;
              }
-              .color-list-section .color-box .color-hex {
+              .cb-root .color-list-section .color-box .color-hex {
                  font-size: 0.6em;
              }
              /* Adjustments for WCAG boxes */
-             .color-list-section .contrast-examples-grid {
+             .cb-root .color-list-section .contrast-examples-grid {
                 grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); /* Adjust minmax */
                 gap: 8px;
             }
-            .color-list-section .contrast-example-box {
+            .cb-root .color-list-section .contrast-example-box {
                 width: 90px; /* Adjust size */
                 height: 80px;
                 padding: 5px;
                 font-size: 0.7em;
             }
-             .color-list-section .contrast-example-box .sample-text {
+             .cb-root .color-list-section .contrast-example-box .sample-text {
                  font-size: 0.9em;
              }
-             .color-list-section .contrast-example-box .ratio-level {
+             .cb-root .color-list-section .contrast-example-box .ratio-level {
                  font-size: 0.75em;
              }
 
 
               /* Adjustments for Tips List */
-             .color-list-section .tips-list {
+             .cb-root .color-list-section .tips-list {
                    padding-left: 10px; /* Adjust padding */
               }
-              .color-list-section .tips-list li {
+              .cb-root .color-list-section .tips-list li {
                     padding-left: 20px; /* Adjust padding for bullet */
               }
-              .color-list-section .tips-list li::before {
+              .cb-root .color-list-section .tips-list li::before {
                  left: 5px; /* Adjust bullet position */
               }
 
          }
 
 
-        .mixed-color-name {
+        .cb-root .mixed-color-name {
             margin: 6px 0 10px;
             padding: 4px 14px;
             border-radius: 999px;
@@ -584,7 +584,7 @@ const CSS = `
             display: inline-block;
             font-size: .95rem;
         }
-        .mixed-color-name strong {
+        .cb-root .mixed-color-name strong {
             color: var(--button-bg);
         }
     `;
@@ -870,11 +870,24 @@ const BODY = `</head>
 </html>`;
 
 function initColorBlind(page) {
-  // Dark mode mengikuti tema aplikasi
-  const isDark = document.documentElement.classList.contains('dark') ||
-                 document.documentElement.getAttribute('data-theme') === 'dark' ||
-                 document.body.classList.contains('dark-mode');
-  page.classList.toggle('dark-mode', isDark);
+  // Dark mode mengikuti tema aplikasi, termasuk saat tema diganti selagi
+  // halaman terbuka (sebelumnya hanya dibaca sekali, T-37). Observer
+  // diputus di _cleanup agar tidak menumpuk tiap kunjungan.
+  function applyAppTheme() {
+    const isDark = document.documentElement.classList.contains('dark') ||
+                   document.documentElement.getAttribute('data-theme') === 'dark' ||
+                   document.body.classList.contains('dark-mode');
+    page.classList.toggle('dark-mode', isDark);
+  }
+  applyAppTheme();
+  const themeObserver = new MutationObserver(applyAppTheme);
+  themeObserver.observe(document.documentElement, {
+    attributes: true, attributeFilter: ['class', 'data-theme'],
+  });
+  themeObserver.observe(document.body, {
+    attributes: true, attributeFilter: ['class'],
+  });
+  page._cleanup = () => themeObserver.disconnect();
 
   const htmlColorNames = {
     "black": "#000000", "silver": "#C0C0C0", "gray": "#808080", "white": "#FFFFFF",

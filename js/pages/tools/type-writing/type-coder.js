@@ -41,7 +41,7 @@ function ensureDeps() {
 
 const CSS = `
         /* --- CSS dari file coder.html asli, dengan penyesuaian minimal --- */
-        twc-root {
+        .twc-root {
             font-family: "Segoe UI", "Consolas", "Monaco", "Andale Mono", "Ubuntu Mono", monospace; /* Monospaced font for code */
             line-height: 1.6;
             max-width: 900px; /* Wider for code */
@@ -543,167 +543,167 @@ const CSS = `
 
 
         /* Dark Mode Styling for Main Page */
-        twc-root.dark-mode {
+        .twc-root.dark-mode {
             background-color: #1a1a2e;
             color: #e0e0e0;
         }
-        twc-root.dark-mode #chat-container {
+        .twc-root.dark-mode #chat-container {
             background-color: #2a2a4a;
             box-shadow: 0 6px 18px rgba(0,0,0,0.4);
         }
-         twc-root.dark-mode h2 {
+         .twc-root.dark-mode h2 {
             color: #9b86f0;
             border-color: #4f3a8c;
         }
-         twc-root.dark-mode #response {
+         .twc-root.dark-mode #response {
             background-color: #3a3a5a;
             border-color: #4f3a8c;
             color: #e0e0e0;
             /* Highlight.js dark mode colors will override these defaults */
         }
 
-         twc-root.dark-mode #response code {
+         .twc-root.dark-mode #response code {
              color: #e0e0e0; /* Warna teks default di dark mode */
          }
 
          /* Dark mode untuk elemen select bahasa/tema di luar popup */
-         twc-root.dark-mode .selection-group label {
+         .twc-root.dark-mode .selection-group label {
              color: #e0e0e0;
          }
-         twc-root.dark-mode .selection-group select {
+         .twc-root.dark-mode .selection-group select {
              background-color: #2a2a4a;
              border-color: #4f3a8c;
              color: #e0e0e0;
          }
-         twc-root.dark-mode .selection-group select:focus {
+         .twc-root.dark-mode .selection-group select:focus {
              border-color: #8a6fef;
              box-shadow: 0 0 0 2px rgba(138, 111, 239, 0.3);
          }
 
 
-        twc-root.dark-mode #user-input {
+        .twc-root.dark-mode #user-input {
             background-color: #2a2a4a;
             border-color: #4f3a8c;
             color: #e0e0e0;
         }
-         twc-root.dark-mode #user-input::placeholder {
+         .twc-root.dark-mode #user-input::placeholder {
             color: #b0b0b0;
          }
-         twc-root.dark-mode #user-input:focus {
+         .twc-root.dark-mode #user-input:focus {
             border-color: #8a6fef;
             box-shadow: 0 0 0 3px rgba(138, 111, 239, 0.3);
         }
-         twc-root.dark-mode .cursor {
+         .twc-root.dark-mode .cursor {
             background-color: #8a6fef;
         }
-        twc-root.dark-mode .language-indicator,
-        twc-root.dark-mode .typing-indicator {
+        .twc-root.dark-mode .language-indicator,
+        .twc-root.dark-mode .typing-indicator {
             color: #b0b0b0;
         }
-        twc-root.dark-mode #progress-bar-container {
+        .twc-root.dark-mode #progress-bar-container {
             background-color: #4f3a8c;
          }
-         twc-root.dark-mode #progress-bar {
+         .twc-root.dark-mode #progress-bar {
              background-color: #8a6fef;
          }
-         twc-root.dark-mode .button-group button:not(:disabled) {
+         .twc-root.dark-mode .button-group button:not(:disabled) {
              background-color: #8a6fef;
              color: #ffffff;
          }
-          twc-root.dark-mode .button-group button:not(:disabled):hover {
+          .twc-root.dark-mode .button-group button:not(:disabled):hover {
              background-color: #7b5ae9;
          }
-         twc-root.dark-mode button#stop-button:not(:disabled) {
+         .twc-root.dark-mode button#stop-button:not(:disabled) {
              background-color: #e76f51;
          }
-         twc-root.dark-mode button#stop-button:not(:disabled):hover {
+         .twc-root.dark-mode button#stop-button:not(:disabled):hover {
              background-color: #d65f42;
          }
-         twc-root.dark-mode button#pause-resume-button:not(:disabled) {
+         .twc-root.dark-mode button#pause-resume-button:not(:disabled) {
              background-color: #fca311;
              color: #212121;
          }
-          twc-root.dark-mode button#pause-resume-button:not(:disabled):hover {
+          .twc-root.dark-mode button#pause-resume-button:not(:disabled):hover {
               background-color: #eb9300;
           }
-         twc-root.dark-mode button:disabled {
+         .twc-root.dark-mode button:disabled {
              background-color: #555555;
              color: #b0b0b0;
          }
 
          /* Dark Mode Toggle Button Main Styling (inside popup) */
-         twc-root.dark-mode #config-popup .dark-mode-toggle button { /* Added #config-popup */
+         .twc-root.dark-mode #config-popup .dark-mode-toggle button { /* Added #config-popup */
             background-color: #fca311;
             color: #212121;
          }
-          twc-root.dark-mode #config-popup .dark-mode-toggle button:hover:not(:disabled) { /* Added #config-popup */
+          .twc-root.dark-mode #config-popup .dark-mode-toggle button:hover:not(:disabled) { /* Added #config-popup */
             background-color: #eb9300;
          }
 
 
          /* Dark Mode Styling for Popup and Backdrop */
-         twc-root.dark-mode #config-toggle-button {
+         .twc-root.dark-mode #config-toggle-button {
             background-color: #8a6fef;
             color: #ffffff;
             box-shadow: 0 3px 10px rgba(0,0,0,0.3);
         }
-         twc-root.dark-mode #config-toggle-button:hover {
+         .twc-root.dark-mode #config-toggle-button:hover {
             background-color: #7b5ae9;
          }
 
-         twc-root.dark-mode #modal-backdrop {
+         .twc-root.dark-mode #modal-backdrop {
              background-color: rgba(0, 0, 0, 0.85);
              backdrop-filter: blur(5px);
          }
 
-        twc-root.dark-mode #config-popup {
+        .twc-root.dark-mode #config-popup {
             background-color: #2a2a4a;
             box-shadow: 0 12px 30px rgba(0,0,0,0.6);
             scrollbar-color: #4f3a8c #2a2a4a; /* Firefox dark mode scrollbar */
         }
-         twc-root.dark-mode #config-popup::-webkit-scrollbar-track {
+         .twc-root.dark-mode #config-popup::-webkit-scrollbar-track {
             background: #2a2a4a; /* Webkit dark mode scrollbar track */
          }
-         twc-root.dark-mode #config-popup::-webkit-scrollbar-thumb {
+         .twc-root.dark-mode #config-popup::-webkit-scrollbar-thumb {
             background: #8a6fef; /* Webkit dark mode scrollbar thumb */
          }
-         twc-root.dark-mode #config-popup::-webkit-scrollbar-thumb:hover {
+         .twc-root.dark-mode #config-popup::-webkit-scrollbar-thumb:hover {
              background: #7b5ae9;
          }
 
-         twc-root.dark-mode #config-popup h3 {
+         .twc-root.dark-mode #config-popup h3 {
             color: #9b86f0;
             border-color: #4f3a8c;
         }
-         twc-root.dark-mode #code-element-configs > div { /* Changed ID */
+         .twc-root.dark-mode #code-element-configs > div { /* Changed ID */
              background-color: #3a3a5a;
              border-color: #4f3a8c;
          }
-         twc-root.dark-mode #code-element-configs label { /* Changed ID */
+         .twc-root.dark-mode #code-element-configs label { /* Changed ID */
              color: #e0e0e0;
          }
-          twc-root.dark-mode .speed-input-group label,
-          twc-root.dark-mode .pause-input-group label {
+          .twc-root.dark-mode .speed-input-group label,
+          .twc-root.dark-mode .pause-input-group label {
               color: #b0b0b0;
           }
-          twc-root.dark-mode #code-element-configs input[type="number"] { /* Changed ID */
+          .twc-root.dark-mode #code-element-configs input[type="number"] { /* Changed ID */
              background-color: #2a2a4a;
              border-color: #555;
              color: #e0e0e0;
          }
-         twc-root.dark-mode #config-popup p {
+         .twc-root.dark-mode #config-popup p {
              color: #b0b0b0;
          }
-         twc-root.dark-mode #config-popup .dark-mode-toggle {
+         .twc-root.dark-mode #config-popup .dark-mode-toggle {
              border-color: #4f3a8c;
          }
 
 
          /* Dark Mode Close Button Style */
-         twc-root.dark-mode #config-popup .close-button {
+         .twc-root.dark-mode #config-popup .close-button {
              color: #b0b0b0;
          }
-         twc-root.dark-mode #config-popup .close-button:hover {
+         .twc-root.dark-mode #config-popup .close-button:hover {
             color: #e0e0e0;
          }
 
@@ -1020,6 +1020,7 @@ function initMode(page) {
         let isTyping = false;
         let isPaused = false;
         let currentTypingTimeout = null;
+        let disposed = false; // true sesudah _cleanup (back/unmount, T-15)
         let totalCodeLength = 0; // Total panjang kode asli (plain text)
 
         // Variabel untuk menyimpan progres pengetikan untuk pause/resume
@@ -1258,8 +1259,10 @@ function initMode(page) {
             sendButton.disabled = true; // Nonaktifkan tombol Mulai saat mengetik
             userInputElement.value = ''; // Bersihkan input setelah mendapatkan kode
 
-            // Mulai mengetik dengan delay awal
-            setTimeout(() => {
+            // Mulai mengetik dengan delay awal; handle disimpan agar
+            // pause/stop/cleanup bisa membatalkannya (T-15).
+            currentTypingTimeout = setTimeout(() => {
+                 if (disposed) return;
                  // Panggil typeCodeCharacter dengan indeks HTML awal
                  typeCodeCharacter();
             }, 500); // Delay awal singkat
@@ -1361,8 +1364,8 @@ function initMode(page) {
 
         // Fungsi utama: Mengetik berdasarkan fullHighlightedHtml
         function typeCodeCharacter() {
-             // Berhenti jika dijeda atau selesai
-            if (isPaused) {
+             // Berhenti jika dijeda, selesai, atau halaman sudah ditinggalkan
+            if (disposed || isPaused) {
                  // currentHtmlIndex dan currentCharIndex sudah disimpan
                  return;
             }
@@ -1770,6 +1773,15 @@ function bootstrap() {
     const el_toggleDarkMode = page.querySelector('#cmd-toggleDarkMode');
     if (el_toggleDarkMode) el_toggleDarkMode.addEventListener('click', toggleDarkMode);
 
+    // Dipanggil hub saat Back dan router saat unmount: batalkan chain
+    // setTimeout typing supaya tidak menulis ke DOM lepas (T-15).
+    page._cleanup = () => {
+        disposed = true;
+        if (currentTypingTimeout) clearTimeout(currentTypingTimeout);
+        currentTypingTimeout = null;
+        isTyping = false;
+        isPaused = false;
+    };
 }
 
 export function render() {
@@ -1780,7 +1792,11 @@ export function render() {
   page.insertAdjacentHTML('beforeend', BODY);
   // initMode membaca global hljs dan link tema, jadi tunggu dependensi
   // selesai dimuat (atau gagal) sebelum inisialisasi; halaman tetap
-  // dikembalikan sinkron ke hub.
-  ensureDeps().then(() => initMode(page));
+  // dikembalikan sinkron ke hub. _cleanup dipasang sejak awal supaya
+  // Back/unmount sebelum deps siap membatalkan inisialisasi (T-15);
+  // initMode menimpanya dengan cleanup chain typing-nya sendiri.
+  let disposed = false;
+  page._cleanup = () => { disposed = true; };
+  ensureDeps().then(() => { if (!disposed) initMode(page); });
   return page;
 }
