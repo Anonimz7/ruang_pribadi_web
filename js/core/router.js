@@ -13,6 +13,10 @@ let currentPageModule = null;
 let navEpoch = 0;
 let currentFullPath = null;
 let routerStarted = false;
+// Antrean hash yang ditulis navigate() sendiri: hashchange-nya adalah echo,
+// bukan perintah user. Tanpa penanda ini, Back ke halaman aktif tidak bisa
+// dibedakan dari echo dan navigasi pending tidak pernah dibatalkan.
+const hashEchoQueue = [];
 
 /* Bersihkan halaman aktif tepat sekali. Referensi dilepas SEBELUM
    callback jalan agar cleanup yang memicu navigasi/cleanup ulang tidak
@@ -239,7 +243,12 @@ export async function navigate(path, push = true) {
     }
     store.currentPage = path;
     currentFullPath = fullPath;
-    if (push) window.location.hash = fullPath;
+    if (push && window.location.hash.slice(1) !== fullPath) {
+      // Tandai SEBELUM menulis: hashchange echo bisa terantre dan baru
+      // terkirim setelah navigasi berikutnya mulai.
+      hashEchoQueue.push(fullPath);
+      window.location.hash = fullPath;
+    }
     window.scrollTo(0, 0);
   } catch (err) {
     if (!isCurrent()) return;
@@ -263,21 +272,41 @@ export async function navigate(path, push = true) {
 export async function initRouter() {
   if (routerStarted) return; // listener hashchange tidak boleh menumpuk
   routerStarted = true;
+  hashEchoQueue.length = 0; // echo sebelum listener terpasang tidak akan tiba
   // Restore saved session on startup (mirrors Flutter's _client.loadSession())
   await loadSession();
   if (store.token) {
     await Auth.me().catch(() => {});
   }
 
-  const tanganiRute = () => {
-    const h = location.hash.slice(1) || '/';
-    // navigate() sendiri menulis hash setelah render; hashchange dari
-    // tulisan itu bukan navigasi baru — tanpa penjaga ini halaman
-    // dirender (dan dimuat datanya) dua kali.
+  const tanganiRute = (event) => {
+    // newURL menjaga urutan event yang terantre; location.hash bisa sudah
+    // berubah lagi saat handler event lama akhirnya jalan.
+    let h = location.hash.slice(1) || '/';
+    if (event?.newURL) {
+      try { h = new URL(event.newURL).hash.slice(1) || '/'; } catch { /* pakai location.hash */ }
+    }
     const qIdx = h.indexOf('?');
     const normalized = normalizePath(qIdx >= 0 ? h.slice(0, qIdx) : h)
       + (qIdx >= 0 ? h.slice(qIdx) : '');
-    if (normalized === currentFullPath) return;
+    // Echo tulisan navigate() sendiri bukan navigasi baru — tanpa penjaga
+    // ini halaman dirender (dan dimuat datanya) dua kali.
+    if (hashEchoQueue[0] === normalized) {
+      hashEchoQueue.shift();
+      return;
+    }
+    if (normalized === currentFullPath) {
+      // Back/edit hash user kembali ke halaman yang masih aktif: itu
+      // perintah membatalkan navigasi pending (checkAccess/loader/modal
+      // login), bukan echo. Epoch naik agar hasil pending dibuang, dan
+      // modal login + pendingRoute ikut dibersihkan supaya login
+      // berikutnya tidak membawa user ke route yang sudah ditinggalkan.
+      navEpoch++;
+      store.pendingRoute = null;
+      store.activePortal = currentFullPath.startsWith('/saham') ? 'saham' : null;
+      document.querySelector('.login-modal')?.remove();
+      return;
+    }
     navigate(h, false);
   };
   window.addEventListener('hashchange', tanganiRute);
