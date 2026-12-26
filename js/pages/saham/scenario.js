@@ -33,6 +33,8 @@ const scState = {
   factorMode: 'manual', // 'manual' | 'sub_sector'
   running: false,
   result: null,
+  epoch: 0,
+  suggestEpoch: 0,
 };
 
 let scRootEl = null;
@@ -99,49 +101,60 @@ function segmentedControl(options, current, onChange) {
 /* ─── API ─── */
 
 async function loadFactors() {
+  const epoch = scState.epoch;
   try {
     const res = await Api.get('/scenario/factors');
+    if (epoch !== scState.epoch || !scRootEl) return;
     scState.factors = (res && res.factors) || [];
     renderFactorList();
   } catch (e) {
+    if (epoch !== scState.epoch || !scRootEl) return;
     toast('Failed to load factors: ' + (e.message || e), 'danger');
   }
 }
 
 async function loadIndices() {
+  const epoch = scState.epoch;
   try {
     const res = await Api.get('/index-saham');
+    if (epoch !== scState.epoch || !scRootEl) return;
     scState.indices = Array.isArray(res) ? res : (res && res.indices) || [];
     renderIndexSelect();
   } catch (e) {
+    if (epoch !== scState.epoch || !scRootEl) return;
     toast('Failed to load indices: ' + (e.message || e), 'danger');
   }
 }
 
 /* Saran mode SUB-SECTOR: single stock -> /suggest(ticker); index ->
    /suggest tiap anggota, gabung (union). Kembalikan Set factor key. */
-async function suggestFactors() {
+async function suggestFactors(epoch) {
   const keys = new Set();
+  const stale = () => epoch !== scState.suggestEpoch || !scRootEl;
   try {
     if (scState.targetKind === 'tickers') {
       const t = (scRefs.tickerInput?.value || '').trim().toUpperCase();
       if (!t) return keys;
       const res = await Api.post('/scenario/suggest', { ticker: t });
+      if (stale()) return null;
       (res?.suggested_factors || []).forEach((k) => keys.add(k));
     } else {
       const id = Number(scRefs.indexSelect?.value);
       if (!id) return keys;
       const idx = await Api.get(`/index-saham/${id}`);
+      if (stale()) return null;
       const members = (idx && idx.members) || [];
       const tickers = members.map((m) => m.ticker).filter(Boolean);
       const results = await Promise.all(
         tickers.map((t) => Api.post('/scenario/suggest', { ticker: t })
           .catch(() => null)));
+      if (stale()) return null;
       results.forEach((res) => {
         (res?.suggested_factors || []).forEach((k) => keys.add(k));
       });
     }
   } catch (e) {
+    if (stale()) return null;
     toast('Failed to suggest factors: ' + (e.message || e), 'danger');
   }
   return keys;
@@ -149,7 +162,9 @@ async function suggestFactors() {
 
 /* Terapkan saran Sub-Sector ke checkbox faktor. */
 async function runSuggest() {
-  const keys = await suggestFactors();
+  const epoch = ++scState.suggestEpoch;
+  const keys = await suggestFactors(epoch);
+  if (!keys || epoch !== scState.suggestEpoch || !scRootEl) return;
   if (!keys.size) {
     toast('Tidak ada saran faktor untuk target ini.', 'danger');
     return;
@@ -251,19 +266,24 @@ async function runScenario(preset) {
     horizon = parseInt(scRefs.horizonInput?.value, 10) || 6;
   }
   const nSims = parseInt(scRefs.simsInput?.value, 10) || 1000;
+  const epoch = scState.epoch;
+  const stale = () => epoch !== scState.epoch || !scRootEl;
   scState.running = true;
   renderRunState();
   try {
     const body = { ...target, factors, horizon_months: horizon, n_sims: nSims, seed: 42 };
     const res = await Api.post('/scenario/run', body);
-    if (!res) return; // 401 -> auto-logout
+    if (stale() || !res) return; // basi, atau 401 -> auto-logout
     scState.result = res;
     renderResult();
   } catch (e) {
+    if (stale()) return;
     toast('Failed to run scenario: ' + (e.message || e), 'danger');
   } finally {
-    scState.running = false;
-    renderRunState();
+    if (!stale()) {
+      scState.running = false;
+      renderRunState();
+    }
   }
 }
 
@@ -470,6 +490,9 @@ function renderResult() {
 /* ─── Halaman ─── */
 
 export function render() {
+  cleanup(); // batalkan async mount sebelumnya (state modul bersama)
+  scState.factors = []; scState.indices = [];
+  scState.targetKind = 'index'; scState.factorMode = 'manual';
   const container = createEl('div', { class: 'scenario-page' });
   const head = createEl('div', { style: { marginBottom: 'var(--s-3)' } });
   head.appendChild(createEl('h2', {}, ['Scenario']));
@@ -562,10 +585,14 @@ export function render() {
   scRefs = { indexSelect: idxSel, tickerInput, factorList, horizonInput, simsInput, runBtn, runLabel, resultWrap, factorRows: {}, targetSeg, modeSeg, suggestBtn };
   loadFactors();
   loadIndices();
+  container._cleanup = cleanup;
   return container;
 }
 
 export function cleanup() {
+  scState.epoch++;
+  scState.suggestEpoch++;
+  scState.running = false;
   scRootEl = null;
   scRefs = {};
   scState.result = null;
