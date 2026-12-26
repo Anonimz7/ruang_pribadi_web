@@ -12,8 +12,8 @@ import { formatNilaiSingkat, dateLabelYear } from '../../utils/format.js';
 import { spinnerCardHtml } from '../../ui/loading.js';
 
 /* ─── State ─── */
-const pageState = { loading: false, data: null, charts: [], loadEpoch: 0 };
-const decState = { mode: 'peak', data: null, loading: false };
+const pageState = { loading: false, data: null, charts: [], loadEpoch: 0, loadError: '', partialErrors: [] };
+const decState = { mode: 'peak', data: null, loading: false, error: '' };
 const typeState = { data: null };
 
 /* ─── API ─── */
@@ -21,15 +21,20 @@ async function loadPage() {
   // Epoch: drop results from loads superseded by navigation or a newer load.
   const epoch = ++pageState.loadEpoch;
   pageState.loading = true;
+  pageState.loadError = '';
   renderLoading();
+  const partial = [];
+  const optional = (label, p) => p.catch(() => { partial.push(label); return null; });
   try {
     const [fpos, fown, fstruct, fdec, ftype] = await Promise.all([
-      Api.get('/idx/market/foreign-position', { bucket: 30 }).catch(() => null),
-      Api.get('/idx/market/foreign-ownership').catch(() => null),
-      Api.get('/idx/market/ownership-structure').catch(() => null),
-      Api.get('/idx/market/foreign-decomposition', { mode: 'peak' }).catch(() => null),
-      Api.get('/idx/market/ownership-by-type', { mode: 'peak' }).catch(() => null),
+      optional('foreign position', Api.get('/idx/market/foreign-position', { bucket: 30 })),
+      optional('foreign ownership', Api.get('/idx/market/foreign-ownership')),
+      optional('ownership structure', Api.get('/idx/market/ownership-structure')),
+      optional('value breakdown', Api.get('/idx/market/foreign-decomposition', { mode: 'peak' })),
+      optional('group breakdown', Api.get('/idx/market/ownership-by-type', { mode: 'peak' })),
     ]);
+    pageState.partialErrors = partial;
+    if (partial.length === 5) throw new Error('all sections failed to load');
     if (epoch !== pageState.loadEpoch) return;
     pageState.data = {};
     const fp = fpos?.data || fpos;
@@ -45,9 +50,11 @@ async function loadPage() {
     pageState.loading = false;
     renderPage();
   } catch (e) {
+    if (epoch !== pageState.loadEpoch) return;
     pageState.loading = false;
-    toast('Failed to load foreign ownership data: ' + (e.message || e), 'danger');
-    renderLoading();
+    pageState.loadError = e.message || String(e);
+    toast('Failed to load foreign ownership data: ' + pageState.loadError, 'danger');
+    renderPage();
   }
 }
 
@@ -107,9 +114,15 @@ function renderPage() {
 
   if (!fp && !fo && !d.structure && !decState.data && !typeState.data) {
     el.innerHTML = `<div class="card" style="padding:var(--s-6);text-align:center;">
-      <div style="font-size:var(--text-sm);color:var(--c-text-3);">Foreign ownership data unavailable</div>
+      <div style="font-size:var(--text-sm);color:${pageState.loadError ? 'var(--c-danger)' : 'var(--c-text-3)'};">${pageState.loadError ? 'Failed to load foreign ownership data: ' + escapeHtml(pageState.loadError) : 'Foreign ownership data unavailable'}</div>
+      ${pageState.loadError ? '<button type="button" class="btn btn--secondary btn--sm kepemilikan-page__retry" style="margin-top:var(--s-3);">Retry</button>' : ''}
     </div>`;
+    el.querySelector('.kepemilikan-page__retry')?.addEventListener('click', loadPage);
     return;
+  }
+  if (pageState.partialErrors.length) {
+    el.appendChild(createEl('div', { class: 'card', style: { padding: 'var(--s-3)', marginBottom: 'var(--s-4)', color: 'var(--c-warn)', fontSize: 'var(--text-sm)' } },
+      [`Some sections failed to load (${pageState.partialErrors.join(', ')}) and are missing below — this does not mean there is no data.`]));
   }
 
   // ── Posisi Asing Kumulatif (insight jangka panjang, jendela tetap server-side) ──
@@ -216,14 +229,24 @@ const DEC_PATTERN_INFO = {
   'PENGURANGAN BERTAHAP': 'Selling exceeds buying, but buying remains substantial or net selling is concentrated in few issuers — a gradual reduction, not an exodus.',
 };
 async function loadDecomposition(mode) {
+  const prevMode = decState.prevMode || 'peak';
   const [r, rt] = await Promise.all([
     Api.get('/idx/market/foreign-decomposition', { mode }).catch(() => null),
     Api.get('/idx/market/ownership-by-type', { mode }).catch(() => null),
   ]);
   const d = r?.data || r;
-  if (d) decState.data = d;
   const t = rt?.data || rt;
-  if (t) typeState.data = t;
+  if (!d && !t) {
+    // Gagal total: kembali ke mode data yang sedang tampil, jangan
+    // labeli data lama dengan mode baru.
+    decState.mode = prevMode;
+    decState.error = 'Failed to load breakdown for the selected period; showing the previous period.';
+    toast(decState.error, 'danger');
+  } else {
+    decState.error = (!d || !t) ? 'Part of the breakdown failed to load and may be missing.' : '';
+    if (d) decState.data = d;
+    if (t) typeState.data = t;
+  }
   decState.loading = false;
 }
 
@@ -370,6 +393,7 @@ function fillDecomposition(wrap) {
   wrap.querySelectorAll('[data-decmode]').forEach(btn => btn.addEventListener('click', async () => {
     const m = btn.getAttribute('data-decmode');
     if (m === decState.mode || decState.loading) return;
+    decState.prevMode = decState.mode;
     decState.mode = m;
     decState.loading = true;
     fillDecomposition(wrap);
