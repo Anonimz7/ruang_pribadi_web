@@ -26,7 +26,11 @@ export function render() {
     page: 1,
     perPage: 20,
     total: 0,
+    epoch: 0,
+    loadEpoch: 0,
   };
+  const openModals = new Set();
+  const trackModal = (m) => { if (m) openModals.add(m); return m; };
 
   const container = createEl('div', { class: 'admin-stock-status' }, []);
 
@@ -102,6 +106,9 @@ export function render() {
 
   // ---- Data ----
   async function loadStocks() {
+    const epoch = ++state.loadEpoch;
+    const pageEpoch = state.epoch;
+    const stale = () => epoch !== state.loadEpoch || pageEpoch !== state.epoch;
     state.loading = true;
     renderSkeletonRows(tableWrap);
     pagination.innerHTML = '';
@@ -115,6 +122,7 @@ export function render() {
       if (state.statusFilter) params.status = state.statusFilter;
 
       const data = await Api.get('/admin/stocks/status', params);
+      if (stale()) return;
       if (!data || !Array.isArray(data.stocks)) throw new Error('unexpected response (session may have expired)');
       state.stocks = data.stocks;
       state.total = data.total ?? state.stocks.length;
@@ -127,6 +135,7 @@ export function render() {
         return loadStocks();
       }
     } catch (e) {
+      if (stale()) return;
       state.stocks = [];
       state.total = 0;
       state.loadError = e.message || String(e);
@@ -348,7 +357,7 @@ export function render() {
 
     content.append(statusWrap, reasonWrap);
 
-    const modal = createModal({ title: `Set Status: ${stock.ticker}`, content, width: '420px' });
+    const modal = trackModal(createModal({ title: `Set Status: ${stock.ticker}`, content, width: '420px' }));
 
     // Footer: [Reset (jika ada status & bukan baris sistem)] [spacer] [Batal] [Simpan/Ambil alih]
     const footer = createEl('div', { style: { display: 'flex', gap: 'var(--s-2)', marginTop: 'var(--s-2)', alignItems: 'center' } });
@@ -383,6 +392,7 @@ export function render() {
       return;
     }
     statusSubmitting = true;
+    const pageEpoch = state.epoch;
     try {
       const res = await Api.post('/admin/stocks/status', {
         ticker: stock.ticker,
@@ -390,6 +400,7 @@ export function render() {
         reason,
         takeover: !!isSystem,
       });
+      if (pageEpoch !== state.epoch) return;
       if (res?.success === false) throw new Error(res.message || 'request rejected');
       toast(isSystem
         ? `Status for ${stock.ticker} diambil alih sebagai blacklist manual`
@@ -397,6 +408,7 @@ export function render() {
       modal.close();
       loadStocks();
     } catch (e) {
+      if (pageEpoch !== state.epoch) return;
       toast('Error: ' + (e.message || e), { type: 'error' });
     } finally {
       statusSubmitting = false;
@@ -407,13 +419,16 @@ export function render() {
     if (statusSubmitting) return;
     if (!window.confirm(`Reset status for ${stock.ticker}?`)) return;
     statusSubmitting = true;
+    const pageEpoch = state.epoch;
     try {
       const res = await Api.delete(`/admin/stocks/status/${encodeURIComponent(stock.ticker)}`);
+      if (pageEpoch !== state.epoch) return;
       if (res?.success === false) throw new Error(res.message || 'request rejected');
       toast(`Status for ${stock.ticker} reset successfully`, { type: 'success' });
       modal.close();
       loadStocks();
     } catch (e) {
+      if (pageEpoch !== state.epoch) return;
       toast('Error: ' + (e.message || e), { type: 'error' });
     } finally {
       statusSubmitting = false;
@@ -455,7 +470,11 @@ export function render() {
   }
 
   container._cleanup = () => {
+    state.epoch++;
+    state.loadEpoch++;
     clearTimeout(state.searchDebounce);
+    openModals.forEach((m) => { try { m.close(); } catch (_) {} });
+    openModals.clear();
   };
 
   // Init
