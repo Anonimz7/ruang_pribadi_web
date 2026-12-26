@@ -8,6 +8,7 @@ export const store = new Proxy({
   tier: 'guest',
   rank: 3,
   pendingRoute: null,
+  sessionGeneration: 0,
   theme: localStorage.getItem('rp-theme') || 'system',
   drawerOpen: false,
   currentPage: '/',
@@ -30,4 +31,20 @@ export function subscribe(key, cb) {
   if (!listeners.has(key)) listeners.set(key, new Set());
   listeners.get(key).add(cb);
   return () => listeners.get(key).delete(cb);
+}
+
+/**
+ * E1: generasi sesi naik setiap sesi diganti/dibersihkan
+ * (login, logout, refresh, ganti password, kedaluwarsa).
+ * Respons async lama membandingkan generasi saat mulai dengan
+ * generasi sekarang; bila berubah, respons itu milik sesi lama
+ * dan tidak boleh menimpa atau menghapus sesi baru.
+ */
+export function bumpSessionGeneration() {
+  store.sessionGeneration += 1;
+  return store.sessionGeneration;
+}
+
+export function currentSessionGeneration() {
+  return store.sessionGeneration;
 }
